@@ -49,7 +49,16 @@ import {
   type AccentMode,
   type BeatState,
   type ClaquetaTimbre,
+  type MetronomeMode,
 } from "./audio/metronome";
+import {
+  detectBeatMap,
+  findNearestBeatIndex,
+  getBeatStateFromMap,
+  scaleBeatGrid,
+  type BeatGridScale,
+  type BeatMap,
+} from "./audio/beatTracker";
 
 interface LoadedTrack {
   name: string;
@@ -118,9 +127,15 @@ export function App() {
   const [exportGuitarOnly, setExportGuitarOnly] = useState<boolean>(false);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
 
-  // Tientos claqueta (1 · 2 · 3 · 4)
+  // Tientos claqueta (1 · 2 · 3 · 4) — Auto beat tracker + Fixed BPM fallback
   const claquetaRef = useRef<TientosClaqueta | null>(null);
   const tapTimesRef = useRef<number[]>([]);
+  const [metroMode, setMetroMode] = useState<MetronomeMode>("auto");
+  const [beatMap, setBeatMap] = useState<BeatMap | null>(null);
+  const [analyzingBeats, setAnalyzingBeats] = useState<boolean>(false);
+  const [beatGridScale, setBeatGridScale] = useState<BeatGridScale>(1);
+  const [downbeatIndex, setDownbeatIndex] = useState<number>(0);
+  const [fineOffsetSec, setFineOffsetSec] = useState<number>(0);
   const [metroBpm, setMetroBpm] = useState<number>(DEFAULT_TIENTOS_BPM);
   const [metroPhase, setMetroPhase] = useState<number>(0);
   const [metroSound, setMetroSound] = useState<boolean>(true);
@@ -158,6 +173,41 @@ export function App() {
     if (!hasTracks || duration <= 0) return null;
     return computeGainEnvelope(vadResult.segments, duration, autoConfig, overrides);
   }, [hasTracks, duration, vadResult.segments, autoConfig, overrides]);
+
+  // Automatically analyze beat map whenever Guitar track (or Original) loads
+  const beatSourceBuffer = guitarTrack?.buffer ?? originalTrack?.buffer ?? null;
+  useEffect(() => {
+    if (!beatSourceBuffer) {
+      setBeatMap(null);
+      setAnalyzingBeats(false);
+      return;
+    }
+    let cancelled = false;
+    setAnalyzingBeats(true);
+    const id = window.setTimeout(() => {
+      if (cancelled) return;
+      const map = detectBeatMap(beatSourceBuffer);
+      if (cancelled) return;
+      setBeatMap(map);
+      setBeatGridScale(1);
+      setDownbeatIndex(0);
+      setFineOffsetSec(0);
+      if (map.beats.length >= 2) {
+        setMetroBpm(clampBpm(map.medianBpm));
+        setMetroMode("auto");
+      }
+      setAnalyzingBeats(false);
+    }, 25);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, [beatSourceBuffer]);
+
+  const scaledBeats = useMemo(() => {
+    if (!beatMap || beatMap.beats.length < 2) return [];
+    return scaleBeatGrid(beatMap.beats, beatGridScale);
+  }, [beatMap, beatGridScale]);
 
   // Sync buffers to engine
   useEffect(() => {
@@ -271,15 +321,32 @@ export function App() {
 
   useEffect(() => {
     claquetaRef.current?.setSettings({
+      mode: metroMode,
       bpm: metroBpm,
       phaseOffsetSec: metroPhase,
+      beatTimes: scaledBeats,
+      downbeatIndex,
+      fineOffsetSec,
       soundEnabled: metroSound,
       previewEnabled: metroPreview && !isPlaying,
       volume: metroVolume,
       accent: metroAccent,
       timbre: metroTimbre,
     });
-  }, [metroBpm, metroPhase, metroSound, metroPreview, metroVolume, metroAccent, metroTimbre, isPlaying]);
+  }, [
+    metroMode,
+    metroBpm,
+    metroPhase,
+    scaledBeats,
+    downbeatIndex,
+    fineOffsetSec,
+    metroSound,
+    metroPreview,
+    metroVolume,
+    metroAccent,
+    metroTimbre,
+    isPlaying,
+  ]);
 
   useEffect(() => {
     if (isPlaying && metroPreview) setMetroPreview(false);
@@ -430,14 +497,23 @@ export function App() {
 
   const handleFixOne = useCallback(() => {
     const t = engineRef.current!.getCurrentTime();
-    setMetroPhase(t);
-  }, []);
+    if (metroMode === "auto" && scaledBeats.length >= 2) {
+      const nearest = findNearestBeatIndex(scaledBeats, t, fineOffsetSec);
+      setDownbeatIndex(((nearest % 4) + 4) % 4);
+    } else {
+      setMetroPhase(t);
+    }
+  }, [metroMode, scaledBeats, fineOffsetSec]);
 
-  const songBeat = useMemo(
-    () => getBeatState(currentTime, metroBpm, metroPhase),
-    [currentTime, metroBpm, metroPhase]
-  );
-  const displayedBeat = previewBeat && !isPlaying ? previewBeat : songBeat;
+  const songBeatInfo = useMemo(() => {
+    if (metroMode === "auto" && scaledBeats.length >= 2) {
+      return getBeatStateFromMap(currentTime, scaledBeats, downbeatIndex, fineOffsetSec);
+    }
+    return { ...getBeatState(currentTime, metroBpm, metroPhase), localBpm: metroBpm };
+  }, [metroMode, scaledBeats, downbeatIndex, fineOffsetSec, currentTime, metroBpm, metroPhase]);
+
+  const displayedBeat = previewBeat && !isPlaying ? previewBeat : songBeatInfo;
+  const liveLocalBpm = songBeatInfo.localBpm;
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -679,6 +755,11 @@ export function App() {
           onSelectPreset={handleSelectPreset}
           compas={
             <TientosCompas
+              mode={metroMode}
+              analyzingBeats={analyzingBeats}
+              beatMap={beatMap}
+              beatGridScale={beatGridScale}
+              liveLocalBpm={liveLocalBpm}
               beatState={displayedBeat}
               bpm={metroBpm}
               playbackRate={playbackRate}
@@ -688,7 +769,13 @@ export function App() {
               accent={metroAccent}
               timbre={metroTimbre}
               phaseOffsetSec={metroPhase}
+              fineOffsetSec={fineOffsetSec}
               canAlign={hasTracks}
+              onModeChange={setMetroMode}
+              onScaleChange={(sc) => {
+                setBeatGridScale(sc);
+                setDownbeatIndex(0);
+              }}
               onToggleSound={() => setMetroSound((v) => !v)}
               onTogglePreview={() => {
                 const ctx = engineRef.current!.ensureContext();
@@ -698,8 +785,21 @@ export function App() {
               onBpmChange={(bpm) => setMetroBpm(clampBpm(bpm))}
               onTap={handleTapTempo}
               onFixOne={handleFixOne}
-              onNudgePhase={(deltaMs) => setMetroPhase((p) => p + deltaMs / 1000)}
-              onResetPhase={() => setMetroPhase(0)}
+              onNudgePhase={(deltaMs) => {
+                if (metroMode === "auto" && scaledBeats.length >= 2) {
+                  setFineOffsetSec((p) => p + deltaMs / 1000);
+                } else {
+                  setMetroPhase((p) => p + deltaMs / 1000);
+                }
+              }}
+              onResetPhase={() => {
+                if (metroMode === "auto" && scaledBeats.length >= 2) {
+                  setDownbeatIndex(0);
+                  setFineOffsetSec(0);
+                } else {
+                  setMetroPhase(0);
+                }
+              }}
               onVolumeChange={setMetroVolume}
               onAccentChange={setMetroAccent}
               onTimbreChange={setMetroTimbre}

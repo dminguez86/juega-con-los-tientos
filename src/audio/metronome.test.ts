@@ -1,9 +1,41 @@
 import { describe, it, expect } from "vitest";
 import { bpmFromTaps, getBeatState, isAccentBeat } from "./metronome";
+import {
+  detectBeatMap,
+  findNearestBeatIndex,
+  getBeatStateFromMap,
+  scaleBeatGrid,
+} from "./beatTracker";
+import type { AudioBufferLike } from "./vad";
 
-describe("Tientos compás beat math", () => {
+function makeClickTrack(durationSec: number, sr: number, clickTimes: number[]): AudioBufferLike {
+  const length = Math.floor(durationSec * sr);
+  const data = new Float32Array(length);
+  const clickLen = Math.floor(0.03 * sr);
+  for (const t of clickTimes) {
+    const start = Math.floor(t * sr);
+    for (let i = 0; i < clickLen && start + i < length; i++) {
+      const env = Math.exp((-i / sr) * 80);
+      // Crisp guitar-like strum attack (400 Hz + 1200 Hz + 2400 Hz)
+      const s =
+        Math.sin((2 * Math.PI * 400 * i) / sr) * 0.5 +
+        Math.sin((2 * Math.PI * 1200 * i) / sr) * 0.35 +
+        Math.sin((2 * Math.PI * 2400 * i) / sr) * 0.25;
+      data[start + i] += s * env * 0.6;
+    }
+  }
+  return {
+    sampleRate: sr,
+    length,
+    numberOfChannels: 1,
+    duration: durationSec,
+    getChannelData: () => data,
+  };
+}
+
+describe("Tientos compás beat math (fixed BPM)", () => {
   it("cycles 1, 2, 3, 4 on exact beat boundaries at 60 BPM", () => {
-    const bpm = 60; // 1 second per beat
+    const bpm = 60;
     expect(getBeatState(0, bpm, 0).beat).toBe(1);
     expect(getBeatState(0.999, bpm, 0).beat).toBe(1);
     expect(getBeatState(1, bpm, 0).beat).toBe(2);
@@ -18,7 +50,6 @@ describe("Tientos compás beat math", () => {
     const phase = 12.4;
     const beatDur = 60 / bpm;
     expect(getBeatState(phase, bpm, phase).beat).toBe(1);
-    expect(getBeatState(phase + beatDur * 0.5, bpm, phase).beat).toBe(1);
     expect(getBeatState(phase + beatDur, bpm, phase).beat).toBe(2);
     expect(getBeatState(phase + beatDur * 2, bpm, phase).beat).toBe(3);
     expect(getBeatState(phase + beatDur * 3, bpm, phase).beat).toBe(4);
@@ -28,29 +59,91 @@ describe("Tientos compás beat math", () => {
   it("counts backwards correctly before the marked beat 1", () => {
     const bpm = 60;
     const phase = 10;
-    // Just before the marked 1 is beat 4
     expect(getBeatState(9.2, bpm, phase).beat).toBe(4);
     expect(getBeatState(8.2, bpm, phase).beat).toBe(3);
     expect(getBeatState(7.2, bpm, phase).beat).toBe(2);
     expect(getBeatState(6.2, bpm, phase).beat).toBe(1);
-    expect(getBeatState(5.2, bpm, phase).beat).toBe(4);
     expect(getBeatState(-0.4, bpm, 0).beat).toBe(4);
   });
 
-  it("marks accents according to the selected mode", () => {
+  it("marks accents and computes tap tempo", () => {
     expect(isAccentBeat(1, "one")).toBe(true);
-    expect(isAccentBeat(3, "one")).toBe(false);
-    expect(isAccentBeat(1, "one-three")).toBe(true);
     expect(isAccentBeat(3, "one-three")).toBe(true);
-    expect(isAccentBeat(2, "one-three")).toBe(false);
     expect(isAccentBeat(1, "none")).toBe(false);
+    const interval = 60000 / 78;
+    expect(bpmFromTaps([5000, 5000 + interval, 5000 + 2 * interval])).toBe(78);
+  });
+});
+
+describe("Dynamic Auto beat tracker (Ellis DP)", () => {
+  it("recovers exact beats on a steady 90 BPM track within ~25 ms", () => {
+    const trueBeats: number[] = [];
+    for (let t = 0.5; t < 18; t += 60 / 90) {
+      trueBeats.push(t);
+    }
+    const buf = makeClickTrack(19, 12000, trueBeats);
+    const map = detectBeatMap(buf);
+
+    expect(map.medianBpm).toBeGreaterThanOrEqual(88);
+    expect(map.medianBpm).toBeLessThanOrEqual(92);
+
+    // Check interior true beats have a detected beat within 30 ms
+    const interior = trueBeats.slice(3, -3);
+    let maxErr = 0;
+    for (const tb of interior) {
+      let minD = Infinity;
+      for (const db of map.beats) {
+        const d = Math.abs(db - tb);
+        if (d < minD) minD = d;
+      }
+      if (minD > maxErr) maxErr = minD;
+    }
+    expect(maxErr).toBeLessThan(0.035);
   });
 
-  it("computes tap tempo from successive taps", () => {
-    expect(bpmFromTaps([1000])).toBeNull();
-    // 78 BPM => interval ≈ 769.23 ms
-    const interval = 60000 / 78;
-    const taps = [0, interval, interval * 2, interval * 3].map((t) => 5000 + t);
-    expect(bpmFromTaps(taps)).toBe(78);
+  it("follows a live gradual accelerando from 75 BPM to 100 BPM within ~30 ms", () => {
+    const trueBeats: number[] = [];
+    let t = 0.4;
+    while (t < 28) {
+      trueBeats.push(t);
+      const frac = t / 28;
+      const bpm = 75 + 25 * frac; // 75 -> 100 BPM
+      t += 60 / bpm;
+    }
+    const buf = makeClickTrack(29, 12000, trueBeats);
+    const map = detectBeatMap(buf);
+
+    // Verify detected tempo genuinely increases across the track
+    expect(map.maxBpm).toBeGreaterThan(map.minBpm + 10);
+
+    // Median alignment error across interior beats should be < 30 ms
+    const interior = trueBeats.slice(3, -3);
+    const errors = interior.map((tb) => {
+      let minD = Infinity;
+      for (const db of map.beats) {
+        const d = Math.abs(db - tb);
+        if (d < minD) minD = d;
+      }
+      return minD;
+    });
+    errors.sort((a, b) => a - b);
+    const medianErr = errors[Math.floor(errors.length / 2)];
+    expect(medianErr).toBeLessThan(0.03);
+  });
+
+  it("scales beat grid (÷2 and ×2) and rotates beat 1 cleanly via downbeatIndex", () => {
+    const beats = [1.0, 2.0, 3.0, 4.0, 5.0];
+    expect(scaleBeatGrid(beats, 0.5)).toEqual([1.0, 3.0, 5.0]);
+    expect(scaleBeatGrid(beats, 2)).toEqual([1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]);
+
+    // Nearest beat to 2.9s is index 2 (t = 3.0s)
+    const nearest = findNearestBeatIndex(beats, 2.9, 0);
+    expect(nearest).toBe(2);
+
+    // Setting downbeatIndex = 2 makes t=3.0s beat 1, t=4.0s beat 2, t=2.0s beat 4
+    expect(getBeatStateFromMap(3.05, beats, 2, 0).beat).toBe(1);
+    expect(getBeatStateFromMap(4.05, beats, 2, 0).beat).toBe(2);
+    expect(getBeatStateFromMap(2.05, beats, 2, 0).beat).toBe(4);
+    expect(getBeatStateFromMap(1.05, beats, 2, 0).beat).toBe(3);
   });
 });

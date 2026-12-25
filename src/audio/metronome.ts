@@ -1,5 +1,8 @@
+import { findBeatIndexAtTime } from "./beatTracker";
+
 export type AccentMode = "one" | "one-three" | "none";
 export type ClaquetaTimbre = "claqueta" | "palmas";
+export type MetronomeMode = "auto" | "fixed";
 
 export interface BeatState {
   /** Beat inside the 4-beat tientos compás: 1, 2, 3 or 4 */
@@ -20,10 +23,7 @@ export function clampBpm(bpm: number): number {
 }
 
 /**
- * Pure beat math in track time (seconds of the recording).
- * phaseOffsetSec is the track time of a beat 1.
- * Playback speed does not enter here: beats are locked to the recording,
- * so slowing the song automatically slows the claqueta with it.
+ * Pure beat math in track time (seconds of the recording) for fixed-BPM mode.
  */
 export function getBeatState(
   trackTimeSec: number,
@@ -78,8 +78,15 @@ export interface MetronomeClock {
 }
 
 export interface MetronomeSettings {
+  mode: MetronomeMode;
   bpm: number;
   phaseOffsetSec: number;
+  /** Detected beat timestamps in track seconds (used when mode === "auto") */
+  beatTimes: number[];
+  /** Which detected beat index (mod 4) counts as beat 1 in auto mode */
+  downbeatIndex: number;
+  /** Fine offset in seconds applied on top of beatTimes in auto mode */
+  fineOffsetSec: number;
   soundEnabled: boolean;
   previewEnabled: boolean;
   volume: number;
@@ -89,14 +96,18 @@ export interface MetronomeSettings {
 
 /**
  * Lookahead claqueta scheduler locked to the song's AudioContext clock.
- * Beat times are computed in track seconds and converted with the playback rate,
- * so the click stays sample-aligned with the recording at any speed.
+ * Supports both dynamic Auto beat maps (following live flamenco tempo/rubato)
+ * and rigid Fixed BPM, always locked to playback speed.
  */
 export class TientosClaqueta {
   private timer: number | null = null;
   private settings: MetronomeSettings = {
+    mode: "auto",
     bpm: DEFAULT_TIENTOS_BPM,
     phaseOffsetSec: 0,
+    beatTimes: [],
+    downbeatIndex: 0,
+    fineOffsetSec: 0,
     soundEnabled: true,
     previewEnabled: false,
     volume: 0.7,
@@ -121,8 +132,12 @@ export class TientosClaqueta {
     const prev = this.settings;
     this.settings = { ...this.settings, ...next };
     const timingChanged =
+      prev.mode !== this.settings.mode ||
       prev.bpm !== this.settings.bpm ||
       prev.phaseOffsetSec !== this.settings.phaseOffsetSec ||
+      prev.beatTimes !== this.settings.beatTimes ||
+      prev.downbeatIndex !== this.settings.downbeatIndex ||
+      prev.fineOffsetSec !== this.settings.fineOffsetSec ||
       prev.soundEnabled !== this.settings.soundEnabled ||
       prev.previewEnabled !== this.settings.previewEnabled ||
       prev.accent !== this.settings.accent ||
@@ -188,12 +203,40 @@ export class TientosClaqueta {
     }
 
     const horizon = ctx.currentTime + 0.12;
-    const beatDur = 60 / Math.max(1, this.settings.bpm);
 
     if (mode === "song") {
       const rate = clock.rate > 0 ? clock.rate : 1;
       const nowTrack =
         clock.startOffsetSec + Math.max(0, ctx.currentTime - clock.startCtxTime) * rate;
+
+      // Dynamic Auto beat-map scheduling
+      if (this.settings.mode === "auto" && this.settings.beatTimes.length >= 2) {
+        const beats = this.settings.beatTimes;
+        const fine = this.settings.fineOffsetSec;
+        if (this.nextBeatIndex === null) {
+          const curIdx = findBeatIndexAtTime(beats, nowTrack - fine - 0.005);
+          this.nextBeatIndex = Math.max(0, curIdx + 1);
+          // If we just landed right on curIdx, play it too
+          if (curIdx >= 0 && Math.abs(beats[curIdx] + fine - nowTrack) <= 0.015) {
+            this.nextBeatIndex = curIdx;
+          }
+        }
+        let guard = 0;
+        while (guard++ < 32 && this.nextBeatIndex < beats.length) {
+          const beatTrack = beats[this.nextBeatIndex] + fine;
+          const when = clock.startCtxTime + (beatTrack - clock.startOffsetSec) / rate;
+          if (when > horizon) break;
+          if (when >= ctx.currentTime - 0.015 && beatTrack >= -1e-4) {
+            const logicalIdx = this.nextBeatIndex - this.settings.downbeatIndex;
+            this.playBeat(ctx, Math.max(when, ctx.currentTime), logicalIdx);
+          }
+          this.nextBeatIndex++;
+        }
+        return;
+      }
+
+      // Fixed-BPM scheduling
+      const beatDur = 60 / Math.max(1, this.settings.bpm);
       if (this.nextBeatIndex === null) {
         const rel = (nowTrack - this.settings.phaseOffsetSec) / beatDur;
         this.nextBeatIndex = Math.ceil(rel - 1e-6);
@@ -213,6 +256,7 @@ export class TientosClaqueta {
 
     // Preview while paused: free-running compás on the audio clock
     if (!this.settings.soundEnabled) return;
+    const beatDur = 60 / Math.max(1, this.settings.bpm);
     if (this.nextBeatIndex === null) this.nextBeatIndex = 0;
     let guard = 0;
     while (guard++ < 32) {
