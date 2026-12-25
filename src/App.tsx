@@ -57,6 +57,13 @@ import {
   type BeatMap,
 } from "./audio/beatTracker";
 import { DEFAULT_TIENTOS_BEAT_MAP, METRONOME_STOP_SEC } from "./audio/defaultTientosBeatMap";
+import {
+  DEFAULT_ZAPATEAO_BEAT_MAP,
+  ZAPATEAO_METRONOME_STOP_SEC,
+  ZAPATEAO_PULSE_START_SEC,
+} from "./audio/defaultZapateaoBeatMap";
+
+type SongId = "tientos" | "zapateao";
 
 interface LoadedTrack {
   name: string;
@@ -83,6 +90,9 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingDefaults, setLoadingDefaults] = useState<boolean>(true);
   const defaultLoadGen = useRef(0);
+  const [songId, setSongId] = useState<SongId>("tientos");
+  const songIdRef = useRef<SongId>("tientos");
+  songIdRef.current = songId;
 
   // Cached vocal RMS for instant VAD slider updates
   const [voiceRmsCache, setVoiceRmsCache] = useState<{
@@ -157,17 +167,23 @@ export function App() {
   }, [voiceTrack, guitarTrack]);
 
   // VAD detection
+  const guitarRmsCache = useMemo(() => {
+    if (songId !== "zapateao" || !guitarTrack) return null;
+    return computeRmsEnvelopeDb(guitarTrack.buffer);
+  }, [songId, guitarTrack]);
+
   const vadResult = useMemo(() => {
-    if (!voiceRmsCache) {
+    const source = songId === "zapateao" ? guitarRmsCache : voiceRmsCache;
+    if (!source) {
       return { segments: [], rmsDb: new Float32Array(0), hopSec: 0.02, duration: 0, activeSeconds: 0 };
     }
     return detectVocalSegmentsFromRms(
-      voiceRmsCache.rmsDb,
-      voiceRmsCache.hopSec,
-      voiceRmsCache.duration,
+      source.rmsDb,
+      source.hopSec,
+      source.duration,
       vadOptions
     );
-  }, [voiceRmsCache, vadOptions]);
+  }, [voiceRmsCache, guitarRmsCache, vadOptions, songId]);
 
   // Gain automation envelope
   const envelope = useMemo(() => {
@@ -183,7 +199,9 @@ export function App() {
       setAnalyzingBeats(false);
       return;
     }
-    const map = structuredClone(DEFAULT_TIENTOS_BEAT_MAP);
+    const map = structuredClone(
+      songIdRef.current === "zapateao" ? DEFAULT_ZAPATEAO_BEAT_MAP : DEFAULT_TIENTOS_BEAT_MAP
+    );
     setBeatMap(map);
     setBeatGridScale(1);
     setDownbeatIndex(1);
@@ -194,7 +212,7 @@ export function App() {
       setMetroMode("auto");
     }
     setAnalyzingBeats(false);
-  }, [beatSourceBuffer]);
+  }, [beatSourceBuffer, songId]);
 
   const scaledBeats = useMemo(() => {
     if (!beatMap || beatMap.beats.length < 2) return [];
@@ -340,7 +358,8 @@ export function App() {
       volume: metroVolume,
       accent: metroAccent,
       timbre: metroTimbre,
-      stopAtSec: METRONOME_STOP_SEC,
+      stopAtSec: songId === "zapateao" ? ZAPATEAO_METRONOME_STOP_SEC : METRONOME_STOP_SEC,
+      beatsPerBar: songId === "zapateao" ? 1 : 4,
     });
   }, [
     metroMode,
@@ -357,6 +376,7 @@ export function App() {
     metroAccent,
     metroTimbre,
     isPlaying,
+    songId,
   ]);
 
   useEffect(() => {
@@ -382,18 +402,25 @@ export function App() {
     return getLiveGameStatus(envelope, currentTime, autoConfig.floorGain);
   }, [envelope, currentTime, autoConfig.floorGain]);
 
-  const loadDefaultTientos = useCallback(async () => {
+  const loadSong = useCallback(async (nextSong: SongId) => {
     const gen = ++defaultLoadGen.current;
     setLoadError(null);
     setLoadingDefaults(true);
+    const eng = engineRef.current!;
+    if (eng.isPlaying()) eng.pause();
+    setIsPlaying(false);
     try {
-      const ctx = engineRef.current!.ensureContext();
-      const [voiceRes, guitarRes] = await Promise.all([
-        fetch("/audio/tientos-voz.mp3"),
-        fetch("/audio/tientos-guitarra.mp3"),
-      ]);
+      const ctx = eng.ensureContext();
+      const baseUrl = nextSong === "zapateao" ? "/audio/zapateao-base.mp3" : "/audio/tientos-voz.mp3";
+      const guitarUrl =
+        nextSong === "zapateao" ? "/audio/zapateao-guitarra.mp3" : "/audio/tientos-guitarra.mp3";
+      const [voiceRes, guitarRes] = await Promise.all([fetch(baseUrl), fetch(guitarUrl)]);
       if (!voiceRes.ok || !guitarRes.ok) {
-        throw new Error("No se pudieron descargar las pistas de Tientos por defecto.");
+        throw new Error(
+          nextSong === "zapateao"
+            ? "No se pudieron descargar las pistas de Zapateao."
+            : "No se pudieron descargar las pistas de Tientos por defecto."
+        );
       }
       const [voiceBuf, guitarBuf] = await Promise.all([
         voiceRes.arrayBuffer(),
@@ -404,29 +431,40 @@ export function App() {
         ctx.decodeAudioData(guitarBuf),
       ]);
       if (gen !== defaultLoadGen.current) return;
+      songIdRef.current = nextSong;
+      setSongId(nextSong);
       const rms = computeRmsEnvelopeDb(voiceDecoded);
       setVoiceRmsCache(rms);
       setVoiceTrack({
-        name: "Tientos - Voz",
+        name: nextSong === "zapateao" ? "Zapateao - Base" : "Tientos - Voz",
         buffer: voiceDecoded,
         peaks: extractWaveformPeaks(voiceDecoded, 4000),
       });
       setGuitarTrack({
-        name: "Tientos - Guitarra",
+        name: nextSong === "zapateao" ? "Zapateao - Guitarra" : "Tientos - Guitarra",
         buffer: guitarDecoded,
         peaks: extractWaveformPeaks(guitarDecoded, 4000),
       });
       setOverrides({});
-      setAutoConfig((p) => ({ ...p, seed: generateRandomSeed() }));
+      setAutoConfig((prev) => ({ ...prev, seed: generateRandomSeed() }));
       setRoundNumber(1);
+      setMetroPreview(false);
     } catch (err) {
       if (gen !== defaultLoadGen.current) return;
       console.error(err);
-      setLoadError("No se pudieron cargar las pistas de Tientos por defecto.");
+      setLoadError(
+        nextSong === "zapateao"
+          ? "No se pudieron cargar las pistas de Zapateao."
+          : "No se pudieron cargar las pistas de Tientos por defecto."
+      );
     } finally {
       if (gen === defaultLoadGen.current) setLoadingDefaults(false);
     }
   }, []);
+
+  const loadDefaultTientos = useCallback(async () => {
+    await loadSong("tientos");
+  }, [loadSong]);
 
   useEffect(() => {
     void loadDefaultTientos();
@@ -610,10 +648,12 @@ export function App() {
     sectionDownbeats,
   ]);
 
+  const metroStopSec = songId === "zapateao" ? ZAPATEAO_METRONOME_STOP_SEC : METRONOME_STOP_SEC;
   const displayedBeat =
     previewBeat && !isPlaying
       ? previewBeat
-      : currentTime >= METRONOME_STOP_SEC
+      : currentTime >= metroStopSec ||
+          (songId === "zapateao" && currentTime < ZAPATEAO_PULSE_START_SEC - 0.02)
         ? { ...songBeatInfo, idle: true }
         : songBeatInfo;
   const activeSectionIndex = sectionIndexAtTime(scaledSections, currentTime);
@@ -710,7 +750,9 @@ export function App() {
                 Juega con los tientos
               </h1>
               <p className="text-[12px] sm:text-sm text-[#b8a596] mt-0.5">
-                El cante no para. La guitarra entra y sale al azar: cuando se va, ¡tocas tú!
+                {songId === "zapateao"
+                  ? "El zapateado sigue. La guitarra entra y sale al azar: cuando se va, ¡tocas tú!"
+                  : "El cante no para. La guitarra entra y sale al azar: cuando se va, ¡tocas tú!"}
               </p>
             </div>
           </div>
@@ -719,9 +761,41 @@ export function App() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
+        <div className="flex justify-center">
+          <div
+            className="inline-flex p-1 rounded-full border border-[rgba(245,199,104,0.22)] bg-black/30"
+            role="tablist"
+            aria-label="Elegir canción"
+          >
+            {([
+              ["tientos", "Tientos · Tangos"],
+              ["zapateao", "Zapateao"],
+            ] as Array<[SongId, string]>).map(([id, label]) => {
+              const active = songId === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    if (id !== songId) void loadSong(id);
+                  }}
+                  className={`min-h-10 px-4 sm:px-5 rounded-full text-sm font-bold transition cursor-pointer ${
+                    active
+                      ? "bg-[#e6a83a] text-[#1a0d0a] shadow-[0_0_18px_rgba(230,168,58,0.35)]"
+                      : "text-[#f5c768] hover:bg-[#e6a83a]/10"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         {loadingDefaults && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-2.5 text-xs font-semibold text-amber-100">
-            Cargando pistas de Tientos por defecto...
+            {songId === "zapateao" ? "Cargando Zapateao..." : "Cargando pistas de Tientos por defecto..."}
           </div>
         )}
 
@@ -733,7 +807,7 @@ export function App() {
             </span>
             <button
               type="button"
-              onClick={() => void loadDefaultTientos()}
+              onClick={() => void loadSong(songId)}
               className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/20 hover:bg-red-500/30 border border-red-400/50 text-red-100 transition cursor-pointer"
             >
               Reintentar carga
@@ -752,6 +826,7 @@ export function App() {
 
         {/* Hero Musical Game HUD */}
         <GameHud
+          song={songId}
           hasTracks={hasTracks}
           isPlaying={isPlaying}
           roundNumber={roundNumber}
@@ -769,6 +844,7 @@ export function App() {
           onSeek={handleSeek}
           compas={
             <TientosCompas
+              beatsPerBar={songId === "zapateao" ? 1 : 4}
               mode={metroMode}
               analyzingBeats={analyzingBeats}
               beatMap={beatMap}
@@ -1019,6 +1095,7 @@ export function App() {
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#f5c768] pt-2">Ajuste fino del metrónomo</h3>
                 <TientosCompas
                   panel="advanced"
+                  beatsPerBar={songId === "zapateao" ? 1 : 4}
                   mode={metroMode}
                   analyzingBeats={analyzingBeats}
                   beatMap={beatMap}

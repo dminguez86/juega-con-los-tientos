@@ -20,6 +20,8 @@ interface GameHudProps {
   onSelectPreset: (id: DifficultyPresetId) => void;
   compas?: React.ReactNode;
   speedControls?: React.ReactNode;
+  /** Defaults keep the Tientos HUD exactly as it was. */
+  song?: "tientos" | "zapateao";
 }
 
 function formatClock(sec: number): string {
@@ -53,19 +55,23 @@ export const GameHud: React.FC<GameHudProps> = ({
   onSeek,
   compas,
   speedControls,
+  song = "tientos",
 }) => {
   const isSolo = hasTracks && (liveStatus === "solo" || liveStatus === "fading-out");
   const isInstrumental = hasTracks && liveStatus === "instrumental";
-  const finished = currentTime >= 387;
-  const tangos = currentTime >= 275 && !finished;
+  const zapateao = song === "zapateao";
+  const finished = !zapateao && currentTime >= 387;
+  const tangos = !zapateao && currentTime >= 275 && !finished;
 
-  const palo = finished
+  const palo = zapateao
+    ? { label: "Zapateao · ~98 BPM", tone: "border-[rgba(245,199,104,0.28)] bg-[#2a1c18] text-[#f5c768]" }
+    : finished
     ? { label: "Final", tone: "border-[rgba(245,199,104,0.28)] text-[#b8a596]" }
     : tangos
       ? { label: "Tangos · 156 BPM", tone: "border-[#e6a83a]/70 bg-[#e6a83a]/15 text-[#f5c768] shadow-[0_0_18px_rgba(230,168,58,0.28)]" }
       : { label: "Tientos · 94 BPM", tone: "border-[rgba(245,199,104,0.28)] bg-[#2a1c18] text-[#f5c768]" };
 
-  const stage = !hasTracks
+  const stageTientos = !hasTracks
     ? {
         title: "PREPARANDO LOS TIENTOS",
         subtitle: "El cante no para. La guitarra entra y sale al azar.",
@@ -99,6 +105,22 @@ export const GameHud: React.FC<GameHudProps> = ({
               glow: "shadow-[0_0_36px_rgba(230,168,58,0.28)]",
               icon: <Headphones className="w-7 h-7 text-[#f5c768]" />,
             };
+
+
+  const stage = zapateao
+    ? {
+        ...stageTientos,
+        subtitle: !hasTracks
+          ? "El zapateado sigue. La guitarra entra y sale al azar."
+          : !isPlaying
+            ? "Pulsa Jugar. Cuando la guitarra se vaya, tocas tú."
+            : isSolo
+              ? "El zapateado sigue. Mantén el pulso."
+              : isInstrumental
+                ? "La guitarra se queda. Sigue el pulso."
+                : "Guitarra y zapateado juntos. Atento al siguiente corte.",
+      }
+    : stageTientos;
 
   const gainPct = Math.round(liveGain * 100);
   const timeline = duration > 1 ? duration : 396.68;
@@ -152,6 +174,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             <span>{formatClock(duration || 396)}</span>
           </div>
           <div className="relative pt-4">
+            {!zapateao && (
             <button
               type="button"
               disabled={!hasTracks || duration <= 0}
@@ -162,10 +185,13 @@ export const GameHud: React.FC<GameHudProps> = ({
             >
               4:35 Tangos
             </button>
+            )}
+            {!zapateao && (
             <span
               className="pointer-events-none absolute top-4 h-3 w-px bg-[#f5c768]"
               style={{ left: `${markerLeft}%` }}
             />
+            )}
             <input
               type="range"
               min={0}

@@ -8,3 +8,5 @@ dist
 *.flac
 !public/audio/tientos-voz.mp3
 !public/audio/tientos-guitarra.mp3
+!public/audio/zapateao-base.mp3
+!public/audio/zapateao-guitarra.mp3

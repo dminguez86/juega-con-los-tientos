@@ -136,6 +136,8 @@ export interface MetronomeSettings {
   accent: AccentMode;
   timbre: ClaquetaTimbre;
   stopAtSec?: number;
+  /** 4 = tientos compás (default). 1 = single steady pulse, no downbeat accent. */
+  beatsPerBar?: 1 | 4;
 }
 
 export class TientosClaqueta {
@@ -154,6 +156,7 @@ export class TientosClaqueta {
     volume: 0.7,
     accent: "one",
     timbre: "claqueta",
+    beatsPerBar: 4,
   };
   private getClock: () => MetronomeClock;
   private scheduled: Array<{ node: AudioScheduledSourceNode; when: number }> = [];
@@ -184,7 +187,8 @@ export class TientosClaqueta {
       prev.soundEnabled !== this.settings.soundEnabled ||
       prev.previewEnabled !== this.settings.previewEnabled ||
       prev.accent !== this.settings.accent ||
-      prev.timbre !== this.settings.timbre;
+      prev.timbre !== this.settings.timbre ||
+      prev.beatsPerBar !== this.settings.beatsPerBar;
     if (timingChanged) {
       this.settingsEpoch++;
       this.cancelFuture();
@@ -325,9 +329,10 @@ export class TientosClaqueta {
   }
 
   private playBeat(ctx: AudioContext, when: number, beatIndex: number) {
+    const singlePulse = this.settings.beatsPerBar === 1;
     const mod = ((beatIndex % 4) + 4) % 4;
     const beat = (mod + 1) as 1 | 2 | 3 | 4;
-    const accent = isAccentBeat(beat, this.settings.accent);
+    const accent = singlePulse ? false : isAccentBeat(beat, this.settings.accent);
     const vol = Math.max(0, Math.min(1.2, this.settings.volume));
     if (vol <= 0.001) return;
 
