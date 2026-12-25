@@ -692,20 +692,20 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 pb-14">
+    <div className="tablao-shell pb-14">
       {/* Studio Stage Header */}
-      <header className="sticky top-0 z-30 backdrop-blur-md bg-zinc-950/85 border-b border-zinc-800/80">
+      <header className="sticky top-0 z-30 backdrop-blur-md bg-[#0e0908]/80 border-b border-[rgba(245,199,104,0.14)]">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 via-orange-500 to-red-600 flex items-center justify-center shadow-[0_0_20px_rgba(245,158,11,0.35)]">
               <Guitar className="w-5 h-5 text-zinc-950" />
             </div>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
+              <h1 className="font-display title-shimmer text-2xl sm:text-3xl leading-tight">
                 Juega con los tientos
               </h1>
-              <p className="text-[11px] sm:text-xs text-zinc-400">
-                Cante siempre activo · La guitarra entra y sale al azar para entrenar el compás
+              <p className="text-[12px] sm:text-sm text-[#b8a596] mt-0.5">
+                El cante no para. La guitarra entra y sale al azar: cuando se va, ¡tocas tú!
               </p>
             </div>
           </div>
@@ -741,7 +741,7 @@ export function App() {
           <div className="rounded-xl bg-amber-950/50 border border-amber-500/40 px-4 py-2.5 text-xs text-amber-200 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
             La duración de Voz ({formatSec(voiceTrack!.buffer.duration)}) y Guitarra (
-            {formatSec(guitarTrack!.buffer.duration)}) difiere en {durationDiff.toFixed(1)} s. Puedes ajustar la sincronía en «Ajustes del juego y audio».
+            {formatSec(guitarTrack!.buffer.duration)}) difiere en {durationDiff.toFixed(1)} s. Puedes ajustar la sincronía en «Ajustes avanzados».
           </div>
         )}
 
@@ -756,11 +756,12 @@ export function App() {
           totalSoloChallenges={envelope?.soloChallengeCount ?? 0}
           soloSecondsSoFar={liveHud.soloSecondsSoFar}
           activePreset={activePreset}
-          surpriseMode={surpriseMode}
           onTogglePlay={handleTogglePlay}
           onNewRound={handleNewRound}
-          onToggleSurprise={() => setSurpriseMode((v) => !v)}
           onSelectPreset={handleSelectPreset}
+          currentTime={currentTime}
+          duration={duration}
+          onSeek={handleSeek}
           compas={
             <TientosCompas
               mode={metroMode}
@@ -822,10 +823,43 @@ export function App() {
               onVolumeChange={setMetroVolume}
               onAccentChange={setMetroAccent}
               onTimbreChange={setMetroTimbre}
+              panel="stage"
             />
           }
         />
 
+        {/* Collapsible Fine Settings Panel */}
+        <section className="pedal-card rounded-2xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowSettings((v) => !v)}
+            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between text-left hover:bg-white/[0.02] transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <Sliders className="w-4 h-4 text-amber-400" />
+              <span className="font-bold text-sm text-white">Ajustes avanzados</span>
+              <span className="hidden sm:inline text-xs text-zinc-500">
+                Mapa, velocidad, claqueta y exportación
+              </span>
+            </div>
+            {showSettings ? (
+              <ChevronUp className="w-4 h-4 text-zinc-400" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-zinc-400" />
+            )}
+          </button>
+
+          {showSettings && (
+            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-zinc-800/80 grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="md:col-span-2 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#f5c768]">Forma de onda y mapa</h3>
+                <button
+                  type="button"
+                  onClick={() => setSurpriseMode((v) => !v)}
+                  className="px-3 py-2 rounded-full text-xs font-bold border border-[rgba(245,199,104,0.28)] text-[#f5c768] cursor-pointer"
+                >
+                  {surpriseMode ? "Mostrar mapa" : "Ocultar mapa / Modo sorpresa"}
+                </button>
         {/* Dual Synchronized Waveform */}
         {hasTracks && (
           <DualWaveform
@@ -947,29 +981,72 @@ export function App() {
           </section>
         )}
 
-        {/* Collapsible Fine Settings Panel */}
-        <section className="pedal-card rounded-2xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowSettings((v) => !v)}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between text-left hover:bg-white/[0.02] transition cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5">
-              <Sliders className="w-4 h-4 text-amber-400" />
-              <span className="font-bold text-sm text-white">Ajustes del juego y audio</span>
-              <span className="hidden sm:inline text-xs text-zinc-500">
-                (intervalo, fluctuación, detección de voz, bucle A-B, modos extra, sincronía)
-              </span>
-            </div>
-            {showSettings ? (
-              <ChevronUp className="w-4 h-4 text-zinc-400" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-zinc-400" />
-            )}
-          </button>
 
-          {showSettings && (
-            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-zinc-800/80 grid grid-cols-1 md:grid-cols-2 gap-6">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#f5c768] pt-2">Ajuste fino del metrónomo</h3>
+                <TientosCompas
+                  panel="advanced"
+                  mode={metroMode}
+                  analyzingBeats={analyzingBeats}
+                  beatMap={beatMap}
+                  beatGridScale={beatGridScale}
+                  liveLocalBpm={liveLocalBpm}
+                  tempoChangeCount={Math.max(0, scaledSections.length - 1)}
+                  activeSectionIndex={activeSectionIndex}
+                  beatState={displayedBeat}
+                  bpm={metroBpm}
+                  playbackRate={playbackRate}
+                  soundEnabled={metroSound}
+                  previewEnabled={metroPreview}
+                  volume={metroVolume}
+                  accent={metroAccent}
+                  timbre={metroTimbre}
+                  phaseOffsetSec={metroPhase}
+                  fineOffsetSec={fineOffsetSec}
+                  canAlign={hasTracks}
+                  tapSyncCount={tapSyncCount}
+                  tapSyncNotice={tapSyncNotice}
+                  onModeChange={setMetroMode}
+                  onScaleChange={(sc) => {
+                    setBeatGridScale(sc);
+                    setDownbeatIndex(1);
+                    setSectionDownbeats([]);
+                  }}
+                  onToggleSound={() => setMetroSound((v) => !v)}
+                  onTogglePreview={() => {
+                    const ctx = engineRef.current!.ensureContext();
+                    if (ctx.state === "suspended") void ctx.resume();
+                    setMetroPreview((v) => !v);
+                  }}
+                  onBpmChange={(bpm) => setMetroBpm(clampBpm(bpm))}
+                  onTap={handleTapTempo}
+                  onFixOne={handleFixOne}
+                  onShiftBeat={handleShiftBeat}
+                  onNudgePhase={(deltaMs) => {
+                    if (metroMode === "auto" && scaledBeats.length >= 2) {
+                      setFineOffsetSec((p) => p + deltaMs / 1000);
+                    } else {
+                      setMetroPhase((p) => p + deltaMs / 1000);
+                    }
+                  }}
+                  onResetPhase={() => {
+                    if (metroMode === "auto" && scaledBeats.length >= 2) {
+                      setDownbeatIndex(1);
+                      setSectionDownbeats(
+                        (beatMap?.sections ?? []).map((section, index) =>
+                          index === 0 ? 1 : section.beatStartIndex
+                        )
+                      );
+                      setFineOffsetSec(0);
+                    } else {
+                      setMetroPhase(0);
+                    }
+                  }}
+                  onVolumeChange={setMetroVolume}
+                  onAccentChange={setMetroAccent}
+                  onTimbreChange={setMetroTimbre}
+                />
+              </div>
+
               {/* Column 1: Mode & Game Timing */}
               <div className="space-y-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400">

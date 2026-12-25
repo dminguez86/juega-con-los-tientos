@@ -1,21 +1,6 @@
 import React from "react";
-import {
-  Play,
-  Pause,
-  Dices,
-  Eye,
-  EyeOff,
-  Flame,
-  Headphones,
-  Guitar,
-  Trophy,
-  Timer,
-} from "lucide-react";
-import {
-  DIFFICULTY_PRESETS,
-  type DifficultyPresetId,
-  type LiveGuitarStatus,
-} from "../audio/automation";
+import { Play, Pause, Dices, Flame, Headphones, Guitar } from "lucide-react";
+import { type DifficultyPresetId, type LiveGuitarStatus } from "../audio/automation";
 
 interface GameHudProps {
   hasTracks: boolean;
@@ -27,20 +12,27 @@ interface GameHudProps {
   totalSoloChallenges: number;
   soloSecondsSoFar: number;
   activePreset: DifficultyPresetId | null;
-  surpriseMode: boolean;
+  currentTime: number;
+  duration: number;
+  onSeek: (time: number) => void;
   onTogglePlay: () => void;
   onNewRound: () => void;
-  onToggleSurprise: () => void;
   onSelectPreset: (id: DifficultyPresetId) => void;
   compas?: React.ReactNode;
 }
 
-function formatSeconds(sec: number): string {
+function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
   const rem = s % 60;
   return `${m}:${rem.toString().padStart(2, "0")}`;
 }
+
+const DIFFICULTY_COPY: Record<DifficultyPresetId, { name: string; hint: string }> = {
+  facil: { name: "Suave", hint: "Retos cortos, más guía" },
+  normal: { name: "Compás", hint: "Equilibrado, ~12 s" },
+  pro: { name: "Tablao", hint: "Sorpresa, sin ver el mapa" },
+};
 
 export const GameHud: React.FC<GameHudProps> = ({
   hasTracks,
@@ -52,194 +44,199 @@ export const GameHud: React.FC<GameHudProps> = ({
   totalSoloChallenges,
   soloSecondsSoFar,
   activePreset,
-  surpriseMode,
   onTogglePlay,
   onNewRound,
-  onToggleSurprise,
   onSelectPreset,
+  currentTime,
+  duration,
+  onSeek,
   compas,
 }) => {
   const isSolo = hasTracks && (liveStatus === "solo" || liveStatus === "fading-out");
   const isInstrumental = hasTracks && liveStatus === "instrumental";
+  const finished = currentTime >= 387;
+  const tangos = currentTime >= 275 && !finished;
 
-  const stageTheme = !hasTracks
+  const palo = finished
+    ? { label: "Final", tone: "border-[rgba(245,199,104,0.28)] text-[#b8a596]" }
+    : tangos
+      ? { label: "Tangos · 156 BPM", tone: "border-[#e6a83a]/70 bg-[#e6a83a]/15 text-[#f5c768] shadow-[0_0_18px_rgba(230,168,58,0.28)]" }
+      : { label: "Tientos · 94 BPM", tone: "border-[rgba(245,199,104,0.28)] bg-[#2a1c18] text-[#f5c768]" };
+
+  const stage = !hasTracks
     ? {
-        border: "border-zinc-800",
-        bg: "from-zinc-900/90 to-zinc-950",
-        badgeBg: "bg-zinc-800 text-zinc-300",
         title: "PREPARANDO LOS TIENTOS",
-        subtitle: "El cante suena siempre · La guitarra entra y sale de forma aleatoria cuando coincide con la voz",
-        icon: <Guitar className="w-7 h-7 text-amber-400" />,
+        subtitle: "El cante no para. La guitarra entra y sale al azar.",
+        glow: "shadow-[0_0_0_1px_rgba(245,199,104,0.14)]",
+        icon: <Guitar className="w-7 h-7 text-[#f5c768]" />,
       }
-    : isSolo
+    : !isPlaying
+      ? {
+          title: "LISTO PARA TOCAR",
+          subtitle: "Pulsa Jugar. Cuando la guitarra se vaya, tocas tú.",
+          glow: "shadow-[0_0_0_1px_rgba(245,199,104,0.16)]",
+          icon: <Guitar className="w-7 h-7 text-[#f5c768]" />,
+        }
+      : isSolo
         ? {
-            border: "border-orange-500/80 shadow-[0_0_40px_rgba(249,115,22,0.28)]",
-            bg: "from-orange-950/65 via-red-950/40 to-zinc-950",
-            badgeBg: "bg-orange-500/20 text-orange-200 border border-orange-500/50",
-            title: liveStatus === "fading-out" ? "LA GUITARRA SALE... ¡PREPÁRATE!" : "¡TU TURNO! — TOCA SOLO",
-            subtitle: "El cante sigue sonando sin guitarra · ¡Mantén el compás de los tientos!",
-            icon: <Flame className={`w-7 h-7 text-orange-400 ${isPlaying ? "animate-pulse" : ""}`} />,
+            title: liveStatus === "fading-out" ? "LA GUITARRA SALE… ¡PREPÁRATE!" : "¡TU TURNO! TOCA SOLO",
+            subtitle: "El cante sigue. Mantén el compás.",
+            glow: "shadow-[0_0_48px_rgba(224,36,60,0.38)] ring-2 ring-[#ff3b52]/70",
+            icon: <Flame className="w-7 h-7 text-[#ff3b52] animate-pulse" />,
           }
         : isInstrumental
           ? {
-              border: "border-violet-500/60 shadow-[0_0_28px_rgba(139,92,246,0.18)]",
-              bg: "from-violet-950/45 via-zinc-900 to-zinc-950",
-              badgeBg: "bg-violet-500/20 text-violet-200 border border-violet-500/40",
               title: "TRAMO INSTRUMENTAL",
-              subtitle: "Sin cante · La guitarra se mantiene al 100 % automáticamente",
-              icon: <Guitar className="w-7 h-7 text-violet-400" />,
+              subtitle: "Sin cante · la guitarra se queda.",
+              glow: "shadow-[0_0_28px_rgba(250,243,232,0.08)]",
+              icon: <Guitar className="w-7 h-7 text-[#faf3e8]" />,
             }
           : {
-              border: "border-emerald-500/65 shadow-[0_0_32px_rgba(16,185,129,0.20)]",
-              bg: "from-emerald-950/50 via-zinc-900 to-zinc-950",
-              badgeBg: "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40",
-              title: liveStatus === "fading-in" ? "VUELVE LA GUITARRA GUÍA..." : "GUÍA ACTIVA",
-              subtitle: "Cante y guitarra sonando juntos · Atento al siguiente corte",
-              icon: <Headphones className="w-7 h-7 text-emerald-400" />,
+              title: "GUÍA ACTIVA",
+              subtitle: "Cante y guitarra juntos. Atento al siguiente corte.",
+              glow: "shadow-[0_0_36px_rgba(230,168,58,0.28)]",
+              icon: <Headphones className="w-7 h-7 text-[#f5c768]" />,
             };
 
   const gainPct = Math.round(liveGain * 100);
+  const timeline = duration > 1 ? duration : 396.68;
+  const markerLeft = Math.min(96, Math.max(8, (275 / timeline) * 100));
 
   return (
     <section
-      className={`rounded-2xl border bg-gradient-to-br ${stageTheme.bg} ${stageTheme.border} p-4 sm:p-6 transition-all duration-300 space-y-5`}
+      className={`relative overflow-hidden rounded-[28px] border border-[rgba(245,199,104,0.16)] bg-[linear-gradient(180deg,rgba(42,26,22,0.92),rgba(14,9,8,0.96))] p-4 sm:p-6 space-y-5 transition-shadow duration-300 ${stage.glow}`}
     >
-      {/* Top Stats Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-zinc-900/90 border border-zinc-700 text-amber-300">
-            <Dices className="w-3.5 h-3.5" />
-            PARTIDA #{roundNumber}
+      <div className="tablao-motif pointer-events-none absolute inset-0 opacity-70" />
+      <div className="relative space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold tracking-wide ${palo.tone}`}>
+            {palo.label}
           </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-zinc-900/90 border border-zinc-800 text-zinc-200">
-            <Trophy className="w-3.5 h-3.5 text-amber-400" />
-            Retos: {completedSoloChallenges} / {totalSoloChallenges}
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-zinc-900/90 border border-zinc-800 text-zinc-200 font-mono">
-            <Timer className="w-3.5 h-3.5 text-orange-400" />
-            Solo: {formatSeconds(soloSecondsSoFar)}
+          <span className="inline-flex items-center rounded-full border border-[rgba(245,199,104,0.18)] bg-black/20 px-3 py-1 text-xs font-semibold text-[#faf3e8]">
+            {stage.title}
           </span>
         </div>
 
-        {/* Live Guitar Gain Meter */}
-        <div className="flex items-center gap-2.5 min-w-[175px]">
-          <span className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">
-            Guitarra
-          </span>
-          <div className="flex-1 h-2.5 rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-black/25 border border-[rgba(245,199,104,0.16)] flex items-center justify-center shrink-0">
+            {stage.icon}
+          </div>
+          <div className="min-w-0">
+            <h2 className="font-display text-[1.7rem] sm:text-4xl leading-none tracking-tight text-[#faf3e8]">
+              {stage.title}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#b8a596] mt-1.5">{stage.subtitle}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <span className="text-[11px] uppercase tracking-[0.16em] text-[#b8a596] font-semibold">Guitarra</span>
+          <div className="flex-1 h-2.5 rounded-full bg-black/35 border border-[rgba(245,199,104,0.12)] overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-75 ${
-                gainPct <= 18
-                  ? "bg-gradient-to-r from-red-500 to-orange-500"
-                  : gainPct < 85
-                    ? "bg-gradient-to-r from-amber-500 to-yellow-400"
-                    : "bg-gradient-to-r from-emerald-500 to-amber-400"
+                gainPct <= 18 ? "bg-[#e0243c]" : "bg-gradient-to-r from-[#e6a83a] to-[#f5c768]"
               }`}
-              style={{ width: `${Math.max(4, gainPct)}%` }}
+              style={{ width: `${Math.max(3, gainPct)}%` }}
             />
           </div>
-          <span className="text-xs font-mono font-bold text-zinc-200 w-9 text-right">
-            {gainPct}%
-          </span>
-        </div>
-      </div>
-
-      {/* Hero Live Status Stage */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-1">
-        <div className="flex items-center gap-4">
-          <div
-            className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${stageTheme.badgeBg}`}
-          >
-            {stageTheme.icon}
-          </div>
-          <div>
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-              {stageTheme.title}
-            </h2>
-            <p className="text-xs sm:text-sm text-zinc-300 mt-0.5">{stageTheme.subtitle}</p>
-          </div>
+          <span className="font-mono text-xs font-bold text-[#faf3e8] w-10 text-right">{gainPct}%</span>
         </div>
 
-        {/* Primary Game Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        {compas}
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between font-mono text-xs text-[#b8a596]">
+            <span>{formatClock(currentTime)}</span>
+            <span>{formatClock(duration || 396)}</span>
+          </div>
+          <div className="relative pt-4">
+            <button
+              type="button"
+              disabled={!hasTracks || duration <= 0}
+              onClick={() => onSeek(275)}
+              className="absolute -top-0.5 -translate-x-1/2 text-[10px] font-bold text-[#f5c768] cursor-pointer disabled:opacity-40"
+              style={{ left: `${markerLeft}%` }}
+              title="Ir al cambio a tangos, 4:35"
+            >
+              4:35 Tangos
+            </button>
+            <span
+              className="pointer-events-none absolute top-4 h-3 w-px bg-[#f5c768]"
+              style={{ left: `${markerLeft}%` }}
+            />
+            <input
+              type="range"
+              min={0}
+              max={duration > 0 ? duration : 396}
+              step={0.05}
+              value={Math.min(currentTime, duration || 396)}
+              disabled={!hasTracks}
+              onChange={(e) => onSeek(Number(e.target.value))}
+              className="scrub"
+              aria-label="Línea de tiempo"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-stretch gap-2">
           <button
             type="button"
             disabled={!hasTracks}
             onClick={onTogglePlay}
-            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold text-sm transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-              isPlaying
-                ? "bg-amber-400 text-zinc-950 hover:bg-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.35)]"
-                : "bg-gradient-to-r from-amber-500 to-orange-500 text-zinc-950 hover:from-amber-400 hover:to-orange-400 shadow-[0_0_24px_rgba(245,158,11,0.35)]"
-            }`}
+            className="flex-[1.6] inline-flex items-center justify-center gap-2 min-h-14 px-6 rounded-full font-extrabold text-base tracking-wide bg-[#e0243c] hover:bg-[#ff3b52] text-[#faf3e8] shadow-[0_10px_28px_rgba(224,36,60,0.38)] transition cursor-pointer disabled:opacity-40"
           >
             {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current" />}
-            {isPlaying ? "Pausa" : "Jugar"}
+            {isPlaying ? "PAUSA" : "JUGAR"}
           </button>
-
           <button
             type="button"
             disabled={!hasTracks}
             onClick={onNewRound}
-            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 hover:border-amber-400/60 text-amber-200 transition cursor-pointer disabled:opacity-40"
-            title="Generar nuevas entradas y salidas aleatorias (tecla N)"
+            className="flex-1 inline-flex items-center justify-center gap-2 min-h-14 px-3 rounded-full font-bold text-sm bg-transparent border border-[rgba(245,199,104,0.28)] text-[#f5c768] hover:bg-[#e6a83a]/10 transition cursor-pointer disabled:opacity-40"
           >
             <Dices className="w-4 h-4" />
             Nueva partida
           </button>
-
-          <button
-            type="button"
-            disabled={!hasTracks}
-            onClick={onToggleSurprise}
-            className={`inline-flex items-center justify-center gap-2 px-3.5 py-3 rounded-xl font-semibold text-sm border transition cursor-pointer disabled:opacity-40 ${
-              surpriseMode
-                ? "bg-red-500/20 border-red-400/70 text-red-200"
-                : "bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500"
-            }`}
-            title="Ocultar el mapa de cortes en la onda para tocar 100 % de oído (tecla S)"
-          >
-            {surpriseMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            <span className="hidden sm:inline">{surpriseMode ? "Sorpresa ON" : "Modo sorpresa"}</span>
-          </button>
-
         </div>
-      </div>
 
-      {compas}
+        <div className="grid grid-cols-3 gap-2">
+          {(["facil", "normal", "pro"] as DifficultyPresetId[]).map((id) => {
+            const copy = DIFFICULTY_COPY[id];
+            const isActive = activePreset === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onSelectPreset(id)}
+                className={`text-left rounded-2xl px-2.5 sm:px-3.5 py-2.5 border transition cursor-pointer ${
+                  isActive
+                    ? "bg-[#e6a83a]/15 border-[#e6a83a]/70 text-[#faf3e8]"
+                    : "bg-black/20 border-[rgba(245,199,104,0.12)] text-[#b8a596]"
+                }`}
+              >
+                <span className="block font-bold text-sm text-[#faf3e8]">{copy.name}</span>
+                <span className="block text-[10px] sm:text-[11px] mt-0.5 leading-snug">{copy.hint}</span>
+              </button>
+            );
+          })}
+        </div>
 
-      {/* 1-Click Difficulty Preset Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-white/10">
-        {(["facil", "normal", "pro"] as DifficultyPresetId[]).map((id) => {
-          const preset = DIFFICULTY_PRESETS[id];
-          const isActive = activePreset === id;
-          const dotColor =
-            id === "facil" ? "bg-emerald-400" : id === "normal" ? "bg-amber-400" : "bg-red-500";
-          const activeClasses =
-            id === "facil"
-              ? "bg-emerald-500/15 border-emerald-400/70 text-emerald-100"
-              : id === "normal"
-                ? "bg-amber-500/15 border-amber-400/70 text-amber-100"
-                : "bg-red-500/15 border-red-400/70 text-red-100";
-
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelectPreset(id)}
-              className={`text-left rounded-xl px-3.5 py-2.5 border transition cursor-pointer ${
-                isActive
-                  ? activeClasses
-                  : "bg-zinc-950/60 border-zinc-800 hover:border-zinc-600 text-zinc-300"
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <span className={`w-2.5 h-2.5 rounded-full ${dotColor}`} />
-                <span className="font-bold text-sm">{preset.label}</span>
-              </div>
-              <p className="text-[11px] text-zinc-400 mt-0.5">{preset.subtitle}</p>
-            </button>
-          );
-        })}
+        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[rgba(245,199,104,0.12)] bg-black/20 px-2 py-2.5 text-center">
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-[#b8a596]">Partida</p>
+            <p className="font-mono text-sm font-bold text-[#faf3e8]">#{roundNumber}</p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-[#b8a596]">Retos superados</p>
+            <p className="font-mono text-sm font-bold text-[#faf3e8]">
+              {completedSoloChallenges} / {totalSoloChallenges}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-[#b8a596]">Tiempo solo</p>
+            <p className="font-mono text-sm font-bold text-[#faf3e8]">{formatClock(soloSecondsSoFar)}</p>
+          </div>
+        </div>
       </div>
     </section>
   );

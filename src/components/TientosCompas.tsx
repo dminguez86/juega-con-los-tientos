@@ -46,6 +46,7 @@ interface TientosCompasProps {
   onVolumeChange: (volume: number) => void;
   onAccentChange: (accent: AccentMode) => void;
   onTimbreChange: (timbre: ClaquetaTimbre) => void;
+  panel?: "stage" | "advanced";
 }
 
 export const TientosCompas: React.FC<TientosCompasProps> = ({
@@ -82,6 +83,7 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
   onVolumeChange,
   onAccentChange,
   onTimbreChange,
+  panel = "stage",
 }) => {
   const isAutoActive = mode === "auto" && Boolean(beatMap && beatMap.beats.length >= 2);
   const shownBpm = isAutoActive ? liveLocalBpm : bpm;
@@ -92,6 +94,82 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
     tapSyncCount > 0 && tapSyncCount < 4
       ? `Pulsa ${tapSyncCount + 1} de 4...`
       : "Marcar 1-2-3-4";
+
+  if (panel === "stage") {
+    const silent = !soundEnabled;
+    return (
+      <div className="space-y-3">
+        <div className="grid grid-cols-4 gap-2 sm:gap-3" aria-label="Compás 1 2 3 4">
+          {([1, 2, 3, 4] as const).map((n) => {
+            const active = !beatState.idle && beatState.beat === n;
+            const accented = n === 1;
+            return (
+              <div
+                key={n}
+                className={`h-[4.6rem] sm:h-24 rounded-[22px] border flex items-center justify-center font-display text-4xl sm:text-6xl transition-all duration-75 ${
+                  active
+                    ? accented
+                      ? "bg-gradient-to-b from-[#f5c768] to-[#e6a83a] text-[#1a0d0a] border-[#f5c768] shadow-[0_0_28px_rgba(230,168,58,0.55)]"
+                      : "bg-gradient-to-b from-[#ff3b52] to-[#e0243c] text-[#faf3e8] border-[#ff3b52] shadow-[0_0_22px_rgba(224,36,60,0.42)]"
+                    : accented
+                      ? "bg-[#2a1c18]/80 border-[#e6a83a]/40 text-[#f5c768]"
+                      : "bg-black/25 border-[rgba(245,199,104,0.12)] text-[#b8a596]"
+                }`}
+              >
+                {n}
+              </div>
+            );
+          })}
+        </div>
+        {beatState.idle && (
+          <p className="text-center text-xs font-semibold tracking-wide text-[#b8a596]">Claqueta apagada al final</p>
+        )}
+        <div className="grid grid-cols-3 gap-2" role="group" aria-label="Sonido de la claqueta">
+          <button
+            type="button"
+            onClick={() => {
+              onTimbreChange("claqueta");
+              if (!soundEnabled) onToggleSound();
+            }}
+            className={`min-h-11 rounded-full text-sm font-bold border cursor-pointer ${
+              !silent && timbre === "claqueta"
+                ? "bg-[#e6a83a] text-[#1a0d0a] border-[#f5c768]"
+                : "bg-black/20 text-[#faf3e8] border-[rgba(245,199,104,0.18)]"
+            }`}
+          >
+            Claqueta
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onTimbreChange("palmas");
+              if (!soundEnabled) onToggleSound();
+            }}
+            className={`min-h-11 rounded-full text-sm font-bold border cursor-pointer ${
+              !silent && timbre === "palmas"
+                ? "bg-[#e6a83a] text-[#1a0d0a] border-[#f5c768]"
+                : "bg-black/20 text-[#faf3e8] border-[rgba(245,199,104,0.18)]"
+            }`}
+          >
+            Palmas
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (soundEnabled) onToggleSound();
+            }}
+            className={`min-h-11 rounded-full text-sm font-bold border cursor-pointer ${
+              silent
+                ? "bg-[#e0243c] text-[#faf3e8] border-[#ff3b52]"
+                : "bg-black/20 text-[#faf3e8] border-[rgba(245,199,104,0.18)]"
+            }`}
+          >
+            Silencio
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-2xl border border-amber-500/25 bg-zinc-950/70 p-3 sm:p-4 space-y-3">
