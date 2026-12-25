@@ -19,6 +19,7 @@ interface GameHudProps {
   onNewRound: () => void;
   onSelectPreset: (id: DifficultyPresetId) => void;
   compas?: React.ReactNode;
+  speedControls?: React.ReactNode;
 }
 
 function formatClock(sec: number): string {
@@ -51,6 +52,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   duration,
   onSeek,
   compas,
+  speedControls,
 }) => {
   const isSolo = hasTracks && (liveStatus === "solo" || liveStatus === "fading-out");
   const isInstrumental = hasTracks && liveStatus === "instrumental";
@@ -220,6 +222,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             );
           })}
         </div>
+
+        {speedControls}
 
         <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[rgba(245,199,104,0.12)] bg-black/20 px-2 py-2.5 text-center">
           <div>

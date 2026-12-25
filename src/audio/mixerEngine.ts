@@ -1,5 +1,12 @@
 import type { GainEnvelope } from "./automation";
 import { sampleGainAtTime } from "./automation";
+import {
+  clampPitchSemitones,
+  clampPlaybackRate,
+  createStretchTrackFromBuffer,
+  needsSoundTouch,
+  type StretchTrack,
+} from "./soundtouchDual";
 
 export interface MixerParams {
   voiceVolume: number;      // 0..1.5
@@ -8,6 +15,7 @@ export interface MixerParams {
   guitarMuted: boolean;
   guitarOffsetMs: number;   // -500..+500 ms
   playbackRate: number;     // 0.5..1.25
+  pitchSemitones: number;   // -6..+6
   compareOriginal: boolean;
   loopEnabled: boolean;
   loopA: number | null;
@@ -27,6 +35,10 @@ export class DualTrackMixerEngine {
   private voiceSrc: AudioBufferSourceNode | null = null;
   private guitarSrc: AudioBufferSourceNode | null = null;
   private originalSrc: AudioBufferSourceNode | null = null;
+  private scriptNode: ScriptProcessorNode | null = null;
+  private voiceStretch: StretchTrack | null = null;
+  private guitarStretch: StretchTrack | null = null;
+  private stretchTrackSec = 0;
 
   private voiceGain: GainNode | null = null;
   private guitarUserGain: GainNode | null = null;
@@ -41,6 +53,7 @@ export class DualTrackMixerEngine {
     guitarMuted: false,
     guitarOffsetMs: 0,
     playbackRate: 1,
+    pitchSemitones: 0,
     compareOriginal: false,
     loopEnabled: false,
     loopA: null,
@@ -115,13 +128,24 @@ export class DualTrackMixerEngine {
 
   setParams(next: Partial<MixerParams>) {
     const prevRate = this.params.playbackRate;
+    const prevPitch = this.params.pitchSemitones;
     const prevOffset = this.params.guitarOffsetMs;
-    this.params = { ...this.params, ...next };
+    this.params = {
+      ...this.params,
+      ...next,
+      playbackRate: clampPlaybackRate(next.playbackRate ?? this.params.playbackRate),
+      pitchSemitones: clampPitchSemitones(next.pitchSemitones ?? this.params.pitchSemitones),
+    };
 
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
-    if (this.playing && (this.params.playbackRate !== prevRate || this.params.guitarOffsetMs !== prevOffset)) {
+    if (
+      this.playing &&
+      (this.params.playbackRate !== prevRate ||
+        this.params.pitchSemitones !== prevPitch ||
+        this.params.guitarOffsetMs !== prevOffset)
+    ) {
       const pos = this.getCurrentTime();
       this.play(pos);
       return;
@@ -142,6 +166,9 @@ export class DualTrackMixerEngine {
     if (!this.playing || !this.ctx) {
       return Math.max(0, Math.min(dur, this.pausedAtSec));
     }
+    if (this.scriptNode) {
+      return Math.max(0, Math.min(dur, this.stretchTrackSec));
+    }
     const elapsed = Math.max(0, this.ctx.currentTime - this.startCtxTime) * this.params.playbackRate;
     return Math.max(0, Math.min(dur, this.startOffsetSec + elapsed));
   }
@@ -159,6 +186,11 @@ export class DualTrackMixerEngine {
     offset = Math.max(0, Math.min(dur, offset));
 
     this.stopSources();
+
+    if (needsSoundTouch(this.params.playbackRate, this.params.pitchSemitones)) {
+      this.startSoundTouch(ctx, offset);
+      return;
+    }
 
     const rate = this.params.playbackRate;
     const startAt = ctx.currentTime + 0.03;
@@ -230,6 +262,68 @@ export class DualTrackMixerEngine {
     }
 
     this.scheduleGuitarCurve(gAuto, startAt, offset, rate);
+    this.startLoopWatcher();
+  }
+
+
+  private startSoundTouch(ctx: AudioContext, offset: number) {
+    if (!this.voiceBuffer || !this.guitarBuffer) return;
+    const rate = this.params.playbackRate;
+    const pitch = this.params.pitchSemitones;
+    const voice = createStretchTrackFromBuffer(this.voiceBuffer, rate, pitch);
+    const guitar = createStretchTrackFromBuffer(this.guitarBuffer, rate, pitch);
+    const sr = this.voiceBuffer.sampleRate;
+    const startFrame = Math.max(0, Math.floor(offset * sr));
+    voice.filter.sourcePosition = startFrame;
+    const guitarOffsetFrames = Math.round((this.params.guitarOffsetMs / 1000) * this.guitarBuffer.sampleRate);
+    guitar.filter.sourcePosition = Math.max(0, startFrame - guitarOffsetFrames);
+
+    const bufferSize = 2048;
+    const node = ctx.createScriptProcessor(bufferSize, 0, 2);
+    const vInter = new Float32Array(bufferSize * 2);
+    const gInter = new Float32Array(bufferSize * 2);
+    this.voiceStretch = voice;
+    this.guitarStretch = guitar;
+    this.scriptNode = node;
+    this.stretchTrackSec = offset;
+    this.startCtxTime = ctx.currentTime;
+    this.startOffsetSec = offset;
+    this.playing = true;
+
+    node.onaudioprocess = (event) => {
+      const outL = event.outputBuffer.getChannelData(0);
+      const outR = event.outputBuffer.getChannelData(1);
+      if (!this.playing || !this.voiceStretch || !this.guitarStretch || !this.voiceBuffer) {
+        outL.fill(0);
+        outR.fill(0);
+        return;
+      }
+      const vn = this.voiceStretch.filter.extract(vInter, bufferSize);
+      const gn = this.guitarStretch.filter.extract(gInter, bufferSize);
+      const n = Math.max(vn, gn);
+      const useOrig = this.params.compareOriginal && Boolean(this.originalBuffer);
+      const vGain = useOrig || this.params.voiceMuted ? 0 : this.params.voiceVolume;
+      const gGain = useOrig || this.params.guitarMuted ? 0 : this.params.guitarVolume;
+      const sourceSec = this.voiceStretch.filter.sourcePosition / sr;
+      for (let i = 0; i < bufferSize; i++) {
+        const vL = i < vn ? vInter[i * 2] : 0;
+        const vR = i < vn ? vInter[i * 2 + 1] : 0;
+        const gL = i < gn ? gInter[i * 2] : 0;
+        const gR = i < gn ? gInter[i * 2 + 1] : 0;
+        const t = Math.max(0, sourceSec - ((n - i) / sr) * rate);
+        const auto = this.envelope ? sampleGainAtTime(this.envelope, t) : 1;
+        outL[i] = vL * vGain + gL * auto * gGain;
+        outR[i] = vR * vGain + gR * auto * gGain;
+      }
+      this.stretchTrackSec = Math.min(this.getDuration(), sourceSec);
+      if (n === 0) {
+        this.pausedAtSec = 0;
+        this.playing = false;
+        this.stopSources();
+        this.onEndedCallback?.();
+      }
+    };
+    node.connect(ctx.destination);
     this.startLoopWatcher();
   }
 
@@ -322,6 +416,17 @@ export class DualTrackMixerEngine {
 
   private stopSources() {
     this.stopLoopWatcher();
+    if (this.scriptNode) {
+      this.scriptNode.onaudioprocess = null;
+      try {
+        this.scriptNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.scriptNode = null;
+    }
+    this.voiceStretch = null;
+    this.guitarStretch = null;
     for (const src of [this.voiceSrc, this.guitarSrc, this.originalSrc]) {
       if (src) {
         try {

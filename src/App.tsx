@@ -112,6 +112,7 @@ export function App() {
   const [guitarMuted, setGuitarMuted] = useState<boolean>(false);
   const [guitarOffsetMs, setGuitarOffsetMs] = useState<number>(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [pitchSemitones, setPitchSemitones] = useState<number>(0);
 
   // A-B Loop
   const [loopEnabled, setLoopEnabled] = useState<boolean>(false);
@@ -245,6 +246,7 @@ export function App() {
       guitarMuted,
       guitarOffsetMs,
       playbackRate,
+      pitchSemitones,
       compareOriginal: false,
       loopEnabled,
       loopA,
@@ -257,6 +259,7 @@ export function App() {
     guitarMuted,
     guitarOffsetMs,
     playbackRate,
+    pitchSemitones,
     loopEnabled,
     loopA,
     loopB,
@@ -678,6 +681,8 @@ export function App() {
         voiceVolume: voiceMuted ? 0 : voiceVolume,
         guitarVolume: guitarMuted ? 0 : guitarVolume,
         guitarOffsetMs,
+        playbackRate,
+        pitchSemitones,
         guitarOnly: exportGuitarOnly,
         startSec: useLoop ? loopA! : 0,
         endSec: useLoop ? loopB! : duration,
@@ -825,6 +830,35 @@ export function App() {
               onTimbreChange={setMetroTimbre}
               panel="stage"
             />
+          }
+          speedControls={
+            <div className="rounded-2xl border border-[rgba(245,199,104,0.14)] bg-black/20 p-3 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f5c768]">Velocidad y tono</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#faf3e8]">Velocidad</span>
+                    <div className="inline-flex items-center gap-1">
+                      <button type="button" onClick={() => setPlaybackRate((v) => Math.max(0.5, Math.round((v - 0.05) * 100) / 100))} className="w-9 h-9 rounded-full border border-[rgba(245,199,104,0.28)] text-[#f5c768] font-bold cursor-pointer" aria-label="Bajar velocidad">−</button>
+                      <button type="button" onClick={() => setPlaybackRate(1)} className="min-w-[4.4rem] h-9 rounded-full border border-[rgba(245,199,104,0.28)] font-mono text-sm text-[#faf3e8] cursor-pointer" title="Volver a 100 %">{Math.round(playbackRate * 100)} %</button>
+                      <button type="button" onClick={() => setPlaybackRate((v) => Math.min(1.25, Math.round((v + 0.05) * 100) / 100))} className="w-9 h-9 rounded-full border border-[rgba(245,199,104,0.28)] text-[#f5c768] font-bold cursor-pointer" aria-label="Subir velocidad">+</button>
+                    </div>
+                  </div>
+                  <input type="range" min={0.5} max={1.25} step={0.05} value={playbackRate} onChange={(e) => setPlaybackRate(Number(e.target.value))} className="w-full studio-slider" aria-label="Velocidad" />
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#faf3e8]">Tono</span>
+                    <div className="inline-flex items-center gap-1">
+                      <button type="button" onClick={() => setPitchSemitones((v) => Math.max(-6, v - 1))} className="w-9 h-9 rounded-full border border-[rgba(245,199,104,0.28)] text-[#f5c768] font-bold cursor-pointer" aria-label="Bajar tono">−</button>
+                      <button type="button" onClick={() => setPitchSemitones(0)} className="min-w-[4.4rem] h-9 rounded-full border border-[rgba(245,199,104,0.28)] font-mono text-sm text-[#faf3e8] cursor-pointer" title="Volver a 0 st">{pitchSemitones > 0 ? "+" : ""}{pitchSemitones} st</button>
+                      <button type="button" onClick={() => setPitchSemitones((v) => Math.min(6, v + 1))} className="w-9 h-9 rounded-full border border-[rgba(245,199,104,0.28)] text-[#f5c768] font-bold cursor-pointer" aria-label="Subir tono">+</button>
+                    </div>
+                  </div>
+                  <input type="range" min={-6} max={6} step={1} value={pitchSemitones} onChange={(e) => setPitchSemitones(Number(e.target.value))} className="w-full studio-slider" aria-label="Tono" />
+                </div>
+              </div>
+            </div>
           }
         />
 
@@ -1370,24 +1404,7 @@ export function App() {
                 </div>
 
                 {/* Speed & Fine Sync */}
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-zinc-400">Velocidad</span>
-                      <span className="font-mono text-amber-300">
-                        {Math.round(playbackRate * 100)}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={1.25}
-                      step={0.05}
-                      value={playbackRate}
-                      onChange={(e) => setPlaybackRate(Number(e.target.value))}
-                      className="w-full studio-slider"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 gap-3 text-xs">
                   <div>
                     <div className="flex justify-between mb-1">
                       <span className="text-zinc-400">Sincronía guitarra</span>

@@ -1,6 +1,7 @@
 import type { AudioBufferLike } from "./vad";
 import type { GainEnvelope } from "./automation";
 import { sampleGainAtTime } from "./automation";
+import { clampPitchSemitones, clampPlaybackRate, createStretchTrack, needsSoundTouch } from "./soundtouchDual";
 
 export interface WavExportOptions {
   voice: AudioBufferLike;
@@ -13,6 +14,8 @@ export interface WavExportOptions {
   guitarOnly?: boolean;
   startSec?: number;
   endSec?: number;
+  playbackRate?: number;
+  pitchSemitones?: number;
   onProgress?: (pct: number) => void;
 }
 
@@ -37,6 +40,12 @@ export async function renderMixToWavBytes(options: WavExportOptions): Promise<Ui
     guitarOnly = false,
     onProgress,
   } = options;
+
+  const rate = clampPlaybackRate(options.playbackRate ?? 1);
+  const pitch = clampPitchSemitones(options.pitchSemitones ?? 0);
+  if (needsSoundTouch(rate, pitch)) {
+    return renderProcessedMix(options, rate, pitch);
+  }
 
   const sr = voice.sampleRate;
   const maxDuration = Math.max(voice.length / sr, guitar.length / guitar.sampleRate);
@@ -116,6 +125,68 @@ export async function renderMixToWavBytes(options: WavExportOptions): Promise<Ui
   }
 
   return out;
+}
+
+
+function stretchChannels(buffer: AudioBufferLike, rate: number, pitch: number): { left: Float32Array; right: Float32Array } {
+  const left = buffer.getChannelData(0);
+  const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
+  const track = createStretchTrack(left, right, rate, pitch);
+  const expected = Math.max(1, Math.round(left.length / rate));
+  const chunk = 4096;
+  const buf = new Float32Array(chunk * 2);
+  const outL = new Float32Array(expected);
+  const outR = new Float32Array(expected);
+  let written = 0;
+  let guard = 0;
+  while (written < expected && guard++ < 20000) {
+    const n = track.filter.extract(buf, chunk);
+    if (n === 0) break;
+    const take = Math.min(n, expected - written);
+    for (let i = 0; i < take; i++) {
+      outL[written + i] = buf[i * 2];
+      outR[written + i] = buf[i * 2 + 1];
+    }
+    written += take;
+  }
+  return { left: outL, right: outR };
+}
+
+async function renderProcessedMix(
+  options: WavExportOptions,
+  rate: number,
+  pitch: number
+): Promise<Uint8Array> {
+  const voice = stretchChannels(options.voice, rate, pitch);
+  const guitar = stretchChannels(options.guitar, rate, pitch);
+  const sr = options.voice.sampleRate;
+  const voiceLike: AudioBufferLike = {
+    sampleRate: sr,
+    length: voice.left.length,
+    numberOfChannels: 2,
+    duration: voice.left.length / sr,
+    getChannelData: (c: number) => (c === 0 ? voice.left : voice.right),
+  };
+  const guitarLike: AudioBufferLike = {
+    sampleRate: sr,
+    length: guitar.left.length,
+    numberOfChannels: 2,
+    duration: guitar.left.length / sr,
+    getChannelData: (c: number) => (c === 0 ? guitar.left : guitar.right),
+  };
+  const startSec = (options.startSec ?? 0) / rate;
+  const endSec = options.endSec === undefined ? undefined : options.endSec / rate;
+  return renderMixToWavBytes({
+    ...options,
+    envelope: { ...options.envelope, stepSec: options.envelope.stepSec / rate, duration: options.envelope.duration / rate },
+    voice: voiceLike,
+    guitar: guitarLike,
+    startSec,
+    endSec,
+    guitarOffsetMs: options.guitarOffsetMs / rate,
+    playbackRate: 1,
+    pitchSemitones: 0,
+  });
 }
 
 export function triggerWavDownload(bytes: Uint8Array, filename: string) {
