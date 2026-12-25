@@ -1,6 +1,18 @@
 import type { AudioBufferLike } from "./vad";
 import type { BeatState } from "./metronome";
 
+export interface TempoSection {
+  index: number;
+  startSec: number;
+  endSec: number;
+  medianBpm: number;
+  beatStartIndex: number;
+  /** Exclusive end index in the unified beat array */
+  beatEndIndex: number;
+  /** Beat index that is counted as 1 for this section */
+  downbeatIndex: number;
+}
+
 export interface BeatMap {
   /** Exact detected beat timestamps in track seconds (sorted ascending) */
   beats: number[];
@@ -9,6 +21,8 @@ export interface BeatMap {
   minBpm: number;
   maxBpm: number;
   duration: number;
+  /** Automatic tempo regimes (palo changes). One section when the pulse stays stable. */
+  sections?: TempoSection[];
 }
 
 export type BeatGridScale = 0.5 | 1 | 2;
@@ -488,7 +502,9 @@ export function getBeatStateFromMap(
   trackTimeSec: number,
   beats: number[],
   downbeatIndex: number,
-  fineOffsetSec = 0
+  fineOffsetSec = 0,
+  sections?: TempoSection[],
+  sectionDownbeats?: number[]
 ): BeatState & { localBpm: number } {
   if (beats.length < 2) {
     return { beat: 1, beatIndex: 0, progress: 0, localBpm: 78 };
@@ -501,7 +517,8 @@ export function getBeatStateFromMap(
     // Before the first detected beat, wait on the label of that first beat
     // (beat 1 by default) instead of counting backward into the previous 4.
     const firstDt = Math.max(0.2, beats[1] - beats[0]);
-    const mod = (((0 - downbeatIndex) % 4) + 4) % 4;
+    const startDownbeat = downbeatForBeatIndex(0, downbeatIndex, sections, sectionDownbeats);
+  const mod = (((0 - startDownbeat) % 4) + 4) % 4;
     return {
       beat: (mod + 1) as 1 | 2 | 3 | 4,
       beatIndex: 0,
@@ -523,11 +540,452 @@ export function getBeatStateFromMap(
     progress -= extra;
   }
 
-  const mod = (((beatIndex - downbeatIndex) % 4) + 4) % 4;
+  const activeDownbeat = downbeatForBeatIndex(beatIndex, downbeatIndex, sections, sectionDownbeats);
+  const mod = (((beatIndex - activeDownbeat) % 4) + 4) % 4;
   return {
     beat: (mod + 1) as 1 | 2 | 3 | 4,
     beatIndex,
     progress: Math.min(0.999999, Math.max(0, progress)),
     localBpm: Math.round((60 / dt) * 10) / 10,
+  };
+}
+
+function sliceBuffer(buffer: AudioBufferLike, startSec: number, endSec: number): AudioBufferLike {
+  const sr = buffer.sampleRate;
+  const start = Math.max(0, Math.min(buffer.length, Math.floor(startSec * sr)));
+  const end = Math.max(start + 1, Math.min(buffer.length, Math.floor(endSec * sr)));
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    channels.push(buffer.getChannelData(c).subarray(start, end));
+  }
+  return {
+    sampleRate: sr,
+    length: end - start,
+    numberOfChannels: buffer.numberOfChannels,
+    duration: (end - start) / sr,
+    getChannelData: (c: number) => channels[Math.min(c, channels.length - 1)] ?? channels[0],
+  };
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const s = values.slice().sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
+function medianBpmBetween(beats: number[], fromSec: number, toSec: number): number {
+  const bpms: number[] = [];
+  for (let i = 1; i < beats.length; i++) {
+    if (beats[i - 1] >= fromSec && beats[i] <= toSec) {
+      const dt = beats[i] - beats[i - 1];
+      if (dt > 0.2 && dt < 2) bpms.push(60 / dt);
+    }
+  }
+  return median(bpms);
+}
+
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+interface TempoWindow {
+  start: number;
+  end: number;
+  baseBpm: number;
+  fastBpm: number;
+  changed: boolean;
+}
+
+function classifyWindows(buffer: AudioBufferLike, referenceBpm: number): TempoWindow[] {
+  const duration = buffer.duration || buffer.length / buffer.sampleRate;
+  const win = 10;
+  const step = 2;
+  const out: TempoWindow[] = [];
+  if (duration < win + 4 || referenceBpm <= 0) return out;
+
+  const faster = referenceBpm < 120;
+  for (let start = 0; start + 6 <= duration; start += step) {
+    const end = Math.min(duration, start + win);
+    if (end - start < 6) break;
+    const slice = sliceBuffer(buffer, start, end);
+    const base = detectBeatMap(slice).medianBpm;
+    let changed = false;
+    let fastBpm = base;
+    if (faster) {
+      const fast = detectBeatMap(slice, {
+        minBpm: referenceBpm * 1.35,
+        maxBpm: Math.min(190, referenceBpm * 1.88),
+        priorCenterBpm: referenceBpm * 1.68,
+      }).medianBpm;
+      fastBpm = fast;
+      const half = fast / 2;
+      const twoThirds = (fast * 2) / 3;
+      const fastOk = fast >= referenceBpm * 1.38 && fast <= referenceBpm * 1.86;
+      const isHalf = Math.abs(base - half) / Math.max(1, half) < 0.08;
+      const isTwoThirds =
+        Math.abs(base - twoThirds) / Math.max(1, twoThirds) < 0.07 && base > referenceBpm * 1.06;
+      const leftReference = Math.abs(base - referenceBpm) / referenceBpm > 0.08;
+      changed = fastOk && leftReference && (isHalf || isTwoThirds);
+    } else {
+      // Opening pulse is already fast: look for a sustained drop toward ~2/3 or ~1/2.
+      const slow = detectBeatMap(slice, {
+        minBpm: Math.max(50, referenceBpm * 0.48),
+        maxBpm: referenceBpm * 0.82,
+        priorCenterBpm: referenceBpm * 0.62,
+      }).medianBpm;
+      fastBpm = slow;
+      const drop = (referenceBpm - slow) / referenceBpm;
+      changed = drop >= 0.18 && slow >= referenceBpm * 0.48 && slow <= referenceBpm * 0.82;
+    }
+    out.push({ start, end, baseBpm: base, fastBpm, changed });
+  }
+  return out;
+}
+
+function bridgeAndFindRuns(windows: TempoWindow[]): Array<{ from: number; to: number }> {
+  const flags = windows.map((w) => w.changed);
+  // Bridge gaps up to 14 s (7 steps of 2 s) that sit between changed windows.
+  const maxGap = 7;
+  let i = 0;
+  while (i < flags.length) {
+    if (flags[i]) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < flags.length && !flags[j]) j++;
+    const gap = j - i;
+    if (i > 0 && j < flags.length && gap <= maxGap) {
+      for (let k = i; k < j; k++) flags[k] = true;
+    }
+    i = j;
+  }
+
+  const runs: Array<{ from: number; to: number }> = [];
+  i = 0;
+  while (i < flags.length) {
+    if (!flags[i]) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < flags.length && flags[j]) j++;
+    const spanSec = windows[j - 1].end - windows[i].start;
+    const changedCount = windows.slice(i, j).filter((w) => w.changed).length;
+    if (spanSec >= 14 && changedCount >= 4) {
+      runs.push({ from: i, to: j });
+    }
+    i = j;
+  }
+  return runs;
+}
+
+function rmsEnvelope(buffer: AudioBufferLike, hopSec = 0.02): { rms: Float32Array; hopSec: number } {
+  const sr = buffer.sampleRate;
+  const hop = Math.max(1, Math.floor(sr * hopSec));
+  const n = Math.floor(buffer.length / hop);
+  const rms = new Float32Array(n);
+  const ch0 = buffer.getChannelData(0);
+  const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    const start = i * hop;
+    for (let k = 0; k < hop; k++) {
+      const s = ch1 ? 0.5 * (ch0[start + k] + ch1[start + k]) : ch0[start + k];
+      sum += s * s;
+    }
+    rms[i] = Math.sqrt(sum / hop);
+  }
+  return { rms, hopSec: hop / sr };
+}
+
+/** Deep cortes (near-silence) used to place a palo change on the entrance after the remate. */
+function findDeepGaps(
+  buffer: AudioBufferLike,
+  fromSec: number,
+  toSec: number
+): Array<{ start: number; end: number }> {
+  const { rms, hopSec } = rmsEnvelope(buffer);
+  const positive = Array.from(rms).filter((v) => v > 0.0005).sort((a, b) => a - b);
+  const med = positive.length ? positive[Math.floor(positive.length / 2)] : 0.05;
+  const thresh = Math.max(0.0025, Math.min(0.008, med * 0.08));
+  const gaps: Array<{ start: number; end: number }> = [];
+  let gapStart = -1;
+  for (let i = 0; i < rms.length; i++) {
+    const t = i * hopSec;
+    const quiet = rms[i] < thresh;
+    if (quiet && gapStart < 0) gapStart = t;
+    if ((!quiet || i === rms.length - 1) && gapStart >= 0) {
+      const gapEnd = quiet && i === rms.length - 1 ? t + hopSec : t;
+      if (gapEnd - gapStart >= 0.28 && gapEnd >= fromSec && gapStart <= toSec) {
+        gaps.push({ start: gapStart, end: gapEnd });
+      }
+      gapStart = -1;
+    }
+  }
+  return gaps;
+}
+
+function onsetAt(onset: Float32Array, fps: number, timeSec: number): number {
+  const frame = Math.round((timeSec - 2 / fps) * fps);
+  let best = 0;
+  for (let k = frame - 2; k <= frame + 2; k++) {
+    if (k >= 0 && k < onset.length) best = Math.max(best, onset[k]);
+  }
+  return best;
+}
+
+function meanOnset(beats: number[], onset: Float32Array, fps: number, fromSec: number, toSec: number): number {
+  let sum = 0;
+  let n = 0;
+  for (const t of beats) {
+    if (t >= fromSec && t < toSec) {
+      sum += onsetAt(onset, fps, t);
+      n++;
+    }
+  }
+  return n > 0 ? sum / n : 0;
+}
+
+/** When there is no corte, place the boundary where the new pulse starts fitting the attacks better. */
+function refineBoundaryByFit(
+  buffer: AudioBufferLike,
+  roughStart: number,
+  slowBeats: number[],
+  newOptions: BeatTrackerOptions
+): number {
+  const { onset, fps } = computeOnsetEnvelope(buffer);
+  if (onset.length < 8) return roughStart;
+  const contextStart = Math.max(0, roughStart - 6);
+  const slice = sliceBuffer(buffer, contextStart, buffer.duration || buffer.length / buffer.sampleRate);
+  const fast = detectBeatMap(slice, newOptions).beats.map((t) => t + contextStart);
+  let bestT = roughStart;
+  let bestScore = -Infinity;
+  const from = Math.max(1, roughStart - 4);
+  const to = roughStart + 12;
+  for (let b = from; b <= to; b += 0.25) {
+    const beforeSlow = meanOnset(slowBeats, onset, fps, b - 8, b);
+    const beforeFast = meanOnset(fast, onset, fps, b - 8, b);
+    const afterSlow = meanOnset(slowBeats, onset, fps, b, b + 8);
+    const afterFast = meanOnset(fast, onset, fps, b, b + 8);
+    const score = beforeSlow - beforeFast + (afterFast - afterSlow);
+    if (score > bestScore) {
+      bestScore = score;
+      bestT = b;
+    }
+  }
+  // Snap back onto the first new-pulse beat if the fit lands just after it.
+  let snapped = bestT;
+  for (const t of fast) {
+    if (t <= bestT + 0.02 && bestT - t <= 0.32 && t >= bestT - 0.32) snapped = t;
+  }
+  return snapped;
+}
+
+function refineBoundary(
+  buffer: AudioBufferLike,
+  roughStart: number,
+  earliest: number,
+  slowBeats: number[],
+  newOptions: BeatTrackerOptions
+): number {
+  const lookFrom = Math.max(earliest, roughStart - 14);
+  const lookTo = roughStart + 10;
+  const gaps = findDeepGaps(buffer, lookFrom, lookTo);
+  const duration = buffer.duration || buffer.length / buffer.sampleRate;
+  const allGaps = findDeepGaps(buffer, 0, duration);
+  const sparse = allGaps.length <= Math.max(3, duration / 12);
+  if (sparse) {
+    const eligible = gaps.filter((g) => g.end >= lookFrom && g.end <= lookTo && g.end - g.start >= 0.45);
+    if (eligible.length > 0) return eligible[eligible.length - 1].end;
+  }
+  return refineBoundaryByFit(buffer, roughStart, slowBeats, newOptions);
+}
+
+function sectionMedianBpm(beats: number[]): number {
+  const bpms: number[] = [];
+  for (let i = 1; i < beats.length; i++) {
+    const dt = beats[i] - beats[i - 1];
+    if (dt > 0.18 && dt < 2) bpms.push(60 / dt);
+  }
+  return bpms.length ? round1(median(bpms)) : 78;
+}
+
+function assignSectionIndices(beats: number[], sections: TempoSection[]): void {
+  for (const section of sections) {
+    let start = beats.findIndex((t) => t >= section.startSec - 1e-3);
+    if (start < 0) start = beats.length;
+    let end = beats.findIndex((t) => t >= section.endSec - 1e-3);
+    if (end < 0) end = beats.length;
+    section.beatStartIndex = start;
+    section.beatEndIndex = Math.max(start, end);
+  }
+}
+
+export function sectionIndexAtTime(sections: TempoSection[] | undefined, timeSec: number): number {
+  if (!sections || sections.length === 0) return 0;
+  let idx = 0;
+  for (let i = 0; i < sections.length; i++) {
+    if (timeSec + 1e-6 >= sections[i].startSec) idx = i;
+    else break;
+  }
+  return idx;
+}
+
+export function downbeatForBeatIndex(
+  beatIndex: number,
+  fallbackDownbeat: number,
+  sections: TempoSection[] | undefined,
+  sectionDownbeats: number[] | undefined
+): number {
+  if (!sections || sections.length <= 1 || !sectionDownbeats || sectionDownbeats.length === 0) {
+    return fallbackDownbeat;
+  }
+  let section = 0;
+  for (let i = 0; i < sections.length; i++) {
+    if (beatIndex >= sections[i].beatStartIndex) section = i;
+    else break;
+  }
+  return sectionDownbeats[section] ?? fallbackDownbeat;
+}
+
+/**
+ * Detects the beat grid and, when the pulse changes palo for a sustained stretch,
+ * splits the song into tempo regimes and tracks each one independently.
+ * A stable song keeps the original single-grid result unchanged.
+ */
+export function detectBeatMapWithSections(
+  buffer: AudioBufferLike,
+  options: BeatTrackerOptions = {}
+): BeatMap {
+  const baseline = detectBeatMap(buffer, options);
+  const duration = baseline.duration;
+  const single = (): BeatMap => ({
+    ...baseline,
+    sections: [
+      {
+        index: 0,
+        startSec: 0,
+        endSec: duration,
+        medianBpm: baseline.medianBpm,
+        beatStartIndex: 0,
+        beatEndIndex: baseline.beats.length,
+        downbeatIndex: 1,
+      },
+    ],
+  });
+
+  if (baseline.beats.length < 8 || duration < 36) return single();
+
+  const refFrom = Math.min(8, duration * 0.05);
+  const refTo = Math.min(duration * 0.45, Math.max(refFrom + 16, 70));
+  const referenceBpm =
+    medianBpmBetween(baseline.beats, refFrom, refTo) || baseline.medianBpm || 94;
+
+  const windows = classifyWindows(buffer, referenceBpm);
+  const runs = bridgeAndFindRuns(windows);
+  if (runs.length === 0) return single();
+
+  const boundaries: number[] = [0];
+  for (const run of runs) {
+    // Ignore sparse flags that were bridged onto the front of a real change.
+    // The rough start is the first window whose following ~16 s is mostly the new pulse.
+    let dense = run.from;
+    for (let i = run.from; i < run.to; i++) {
+      const next = windows.slice(i, Math.min(run.to, i + 8));
+      const ratio = next.filter((w) => w.changed).length / Math.max(1, next.length);
+      if (next.length >= 4 && ratio >= 0.6) {
+        dense = i;
+        break;
+      }
+    }
+    const rough = windows[dense].start;
+    if (rough < 12) continue;
+    const newOptions: BeatTrackerOptions =
+      referenceBpm < 120
+        ? {
+            minBpm: Math.max(120, referenceBpm * 1.35),
+            maxBpm: Math.min(190, referenceBpm * 1.9),
+            priorCenterBpm: referenceBpm * 1.68,
+          }
+        : {
+            minBpm: Math.max(50, referenceBpm * 0.48),
+            maxBpm: referenceBpm * 0.82,
+            priorCenterBpm: referenceBpm * 0.62,
+          };
+    const boundary = refineBoundary(
+      buffer,
+      rough,
+      boundaries[boundaries.length - 1] + 10,
+      baseline.beats,
+      newOptions
+    );
+    if (boundary - boundaries[boundaries.length - 1] < 12) continue;
+    if (duration - boundary < 10) continue;
+    boundaries.push(boundary);
+  }
+  if (boundaries.length === 1) return single();
+  boundaries.push(duration);
+
+  const beats: number[] = [];
+  const sections: TempoSection[] = [];
+
+  for (let s = 0; s < boundaries.length - 1; s++) {
+    const startSec = boundaries[s];
+    const endSec = boundaries[s + 1];
+    let sectionBeats: number[];
+    if (s === 0) {
+      sectionBeats = baseline.beats.filter((t) => t < boundaries[1] - 0.04);
+    } else {
+      const contextStart = Math.max(0, startSec - 1.2);
+      const slice = sliceBuffer(buffer, contextStart, Math.min(duration, endSec + 0.4));
+      const probe = detectBeatMap(slice);
+      const faster = referenceBpm < 120;
+      const tracked = faster
+        ? detectBeatMap(slice, {
+            minBpm: Math.max(120, referenceBpm * 1.35),
+            maxBpm: Math.min(190, referenceBpm * 1.9),
+            priorCenterBpm: referenceBpm * 1.68,
+          })
+        : probe;
+      sectionBeats = tracked.beats
+        .map((t) => t + contextStart)
+        .filter((t) => t >= startSec - 0.03 && t < endSec - 0.02);
+    }
+
+    const beatStartIndex = beats.length;
+    for (const t of sectionBeats) {
+      if (beats.length === 0 || t > beats[beats.length - 1] + 0.16) beats.push(t);
+    }
+    const beatEndIndex = beats.length;
+    const local = beats.slice(beatStartIndex, beatEndIndex);
+    sections.push({
+      index: s,
+      startSec,
+      endSec,
+      medianBpm: sectionMedianBpm(local),
+      beatStartIndex,
+      beatEndIndex,
+      downbeatIndex: s === 0 ? 1 : beatStartIndex,
+    });
+  }
+
+  if (sections.length <= 1 || beats.length < 8) return single();
+
+  const allBpms: number[] = [];
+  for (let i = 1; i < beats.length; i++) {
+    const dt = beats[i] - beats[i - 1];
+    if (dt > 0.18 && dt < 2) allBpms.push(60 / dt);
+  }
+  allBpms.sort((a, b) => a - b);
+  assignSectionIndices(beats, sections);
+
+  return {
+    beats,
+    medianBpm: baseline.medianBpm,
+    minBpm: allBpms.length ? round1(allBpms[Math.floor(allBpms.length * 0.1)]) : baseline.minBpm,
+    maxBpm: allBpms.length ? round1(allBpms[Math.floor(allBpms.length * 0.9)]) : baseline.maxBpm,
+    duration,
+    sections,
   };
 }

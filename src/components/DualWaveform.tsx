@@ -8,6 +8,7 @@ interface DualWaveformProps {
   guitarPeaks: Float32Array | null;
   duration: number;
   currentTime: number;
+  tempoChanges?: number[];
   vocalSegments: VocalSegment[];
   envelope: GainEnvelope | null;
   surpriseMode: boolean;
@@ -33,6 +34,7 @@ export const DualWaveform: React.FC<DualWaveformProps> = ({
   guitarPeaks,
   duration,
   currentTime,
+  tempoChanges = [],
   vocalSegments,
   envelope,
   surpriseMode,
@@ -275,6 +277,27 @@ export const DualWaveform: React.FC<DualWaveformProps> = ({
 
     // Playhead
     if (duration > 0) {
+      if (duration > 0 && tempoChanges.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(196, 181, 253, 0.85)";
+        ctx.fillStyle = "rgba(221, 214, 254, 0.95)";
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([5, 4]);
+        ctx.font = "600 11px ui-sans-serif, system-ui, sans-serif";
+        for (const change of tempoChanges) {
+          const x = (change / duration) * canvasWidth;
+          ctx.beginPath();
+          ctx.moveTo(x, rulerH);
+          ctx.lineTo(x, canvasHeight);
+          ctx.stroke();
+          const label = "Cambio de ritmo · " + formatTime(change);
+          const tw = ctx.measureText(label).width;
+          const lx = Math.min(canvasWidth - tw - 6, Math.max(4, x + 5));
+          ctx.fillText(label, lx, rulerH + 14);
+        }
+        ctx.restore();
+      }
+
       const px = (currentTime / duration) * canvasWidth;
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 2;
@@ -296,6 +319,7 @@ export const DualWaveform: React.FC<DualWaveformProps> = ({
     guitarPeaks,
     duration,
     currentTime,
+    tempoChanges,
     vocalSegments,
     envelope,
     surpriseMode,

@@ -1,4 +1,4 @@
-import { findBeatIndexAtTime } from "./beatTracker";
+import { downbeatForBeatIndex, findBeatIndexAtTime } from "./beatTracker";
 
 export type AccentMode = "one" | "one-three" | "none";
 export type ClaquetaTimbre = "claqueta" | "palmas";
@@ -127,6 +127,8 @@ export interface MetronomeSettings {
   beatTimes: number[];
   downbeatIndex: number;
   fineOffsetSec: number;
+  sections?: import("./beatTracker").TempoSection[];
+  sectionDownbeats?: number[];
   soundEnabled: boolean;
   previewEnabled: boolean;
   volume: number;
@@ -143,6 +145,8 @@ export class TientosClaqueta {
     beatTimes: [],
     downbeatIndex: 0,
     fineOffsetSec: 0,
+    sections: undefined,
+    sectionDownbeats: undefined,
     soundEnabled: true,
     previewEnabled: false,
     volume: 0.7,
@@ -172,6 +176,8 @@ export class TientosClaqueta {
       prev.phaseOffsetSec !== this.settings.phaseOffsetSec ||
       prev.beatTimes !== this.settings.beatTimes ||
       prev.downbeatIndex !== this.settings.downbeatIndex ||
+      prev.sectionDownbeats !== this.settings.sectionDownbeats ||
+      prev.sections !== this.settings.sections ||
       prev.fineOffsetSec !== this.settings.fineOffsetSec ||
       prev.soundEnabled !== this.settings.soundEnabled ||
       prev.previewEnabled !== this.settings.previewEnabled ||
@@ -259,7 +265,14 @@ export class TientosClaqueta {
           const when = clock.startCtxTime + (beatTrack - clock.startOffsetSec) / rate;
           if (when > horizon) break;
           if (when >= ctx.currentTime - 0.015 && beatTrack >= -1e-4) {
-            const logicalIdx = this.nextBeatIndex - this.settings.downbeatIndex;
+            const logicalIdx =
+              this.nextBeatIndex -
+              downbeatForBeatIndex(
+                this.nextBeatIndex,
+                this.settings.downbeatIndex,
+                this.settings.sections,
+                this.settings.sectionDownbeats
+              );
             this.playBeat(ctx, Math.max(when, ctx.currentTime), logicalIdx);
           }
           this.nextBeatIndex++;

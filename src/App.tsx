@@ -54,10 +54,11 @@ import {
   type MetronomeMode,
 } from "./audio/metronome";
 import {
-  detectBeatMap,
+  detectBeatMapWithSections,
   findNearestBeatIndex,
   getBeatStateFromMap,
   scaleBeatGrid,
+  sectionIndexAtTime,
   type BeatGridScale,
   type BeatMap,
 } from "./audio/beatTracker";
@@ -142,6 +143,7 @@ export function App() {
   const [analyzingBeats, setAnalyzingBeats] = useState<boolean>(false);
   const [beatGridScale, setBeatGridScale] = useState<BeatGridScale>(1);
   const [downbeatIndex, setDownbeatIndex] = useState<number>(1);
+  const [sectionDownbeats, setSectionDownbeats] = useState<number[]>([1]);
   const [fineOffsetSec, setFineOffsetSec] = useState<number>(0);
   const [metroBpm, setMetroBpm] = useState<number>(DEFAULT_TIENTOS_BPM);
   const [metroPhase, setMetroPhase] = useState<number>(0);
@@ -202,11 +204,12 @@ export function App() {
     setAnalyzingBeats(true);
     const id = window.setTimeout(() => {
       if (cancelled) return;
-      const map = detectBeatMap(beatSourceBuffer);
+      const map = detectBeatMapWithSections(beatSourceBuffer);
       if (cancelled) return;
       setBeatMap(map);
       setBeatGridScale(1);
       setDownbeatIndex(1);
+      setSectionDownbeats(map.sections?.map((section) => section.downbeatIndex) ?? [1]);
       setFineOffsetSec(0);
       if (map.beats.length >= 2) {
         setMetroBpm(clampBpm(map.medianBpm));
@@ -224,6 +227,22 @@ export function App() {
     if (!beatMap || beatMap.beats.length < 2) return [];
     return scaleBeatGrid(beatMap.beats, beatGridScale);
   }, [beatMap, beatGridScale]);
+
+  const scaledSections = useMemo(() => {
+    const sections = beatMap?.sections ?? [];
+    if (sections.length === 0 || scaledBeats.length < 2) return [];
+    return sections.map((section, index) => {
+      let beatStartIndex = scaledBeats.findIndex((t) => t >= section.startSec - 1e-3);
+      if (beatStartIndex < 0) beatStartIndex = scaledBeats.length;
+      const nextStart = index + 1 < sections.length ? sections[index + 1].startSec : Number.POSITIVE_INFINITY;
+      let beatEndIndex = scaledBeats.findIndex((t) => t >= nextStart - 1e-3);
+      if (beatEndIndex < 0) beatEndIndex = scaledBeats.length;
+      const downbeatIndex =
+        sectionDownbeats[index] ??
+        (index === 0 ? 1 : beatStartIndex);
+      return { ...section, index, beatStartIndex, beatEndIndex, downbeatIndex };
+    });
+  }, [beatMap, scaledBeats, sectionDownbeats]);
 
   // Sync buffers to engine
   useEffect(() => {
@@ -342,6 +361,8 @@ export function App() {
       phaseOffsetSec: metroPhase,
       beatTimes: scaledBeats,
       downbeatIndex,
+      sections: scaledSections,
+      sectionDownbeats,
       fineOffsetSec,
       soundEnabled: metroSound,
       previewEnabled: metroPreview && !isPlaying,
@@ -355,6 +376,8 @@ export function App() {
     metroPhase,
     scaledBeats,
     downbeatIndex,
+    scaledSections,
+    sectionDownbeats,
     fineOffsetSec,
     metroSound,
     metroPreview,
@@ -578,11 +601,25 @@ export function App() {
       tapTrackTimesRef.current = [];
       setTapSyncCount(0);
       if (fit) {
-        setMetroBpm(fit.bpm);
-        setMetroPhase(fit.phaseOffsetSec);
-        setMetroMode("fixed");
+        if (metroMode === "auto" && scaledSections.length > 1 && scaledBeats.length >= 2) {
+          const firstTap = taps[taps.length - 4] ?? taps[0];
+          const nearest = findNearestBeatIndex(scaledBeats, firstTap, fineOffsetSec);
+          const sec = sectionIndexAtTime(scaledSections, firstTap);
+          setSectionDownbeats((prev) => {
+            const next = scaledSections.map((section, index) => prev[index] ?? section.downbeatIndex);
+            next[sec] = nearest;
+            return next;
+          });
+          if (sec === 0) setDownbeatIndex(((nearest % 4) + 4) % 4);
+          setTapSyncNotice("El 1 de este tramo queda marcado");
+          window.setTimeout(() => setTapSyncNotice(null), 4000);
+        } else {
+          setMetroBpm(fit.bpm);
+          setMetroPhase(fit.phaseOffsetSec);
+          setMetroMode("fixed");
         setTapSyncNotice(`✓ Compás fijado a ${formatBpm(fit.bpm)} BPM`);
-        window.setTimeout(() => setTapSyncNotice(null), 4000);
+          window.setTimeout(() => setTapSyncNotice(null), 4000);
+        }
       }
       return;
     }
@@ -601,36 +638,80 @@ export function App() {
       setMetroBpm(bpm);
       setMetroMode("fixed");
     }
-  }, []);
+  }, [metroMode, scaledSections, scaledBeats, fineOffsetSec]);
 
   const handleShiftBeat = useCallback((delta: -1 | 1) => {
     if (metroMode === "auto" && scaledBeats.length >= 2) {
-      setDownbeatIndex((prev) => ((prev - delta) % 4 + 4) % 4);
+      const t = engineRef.current!.getCurrentTime();
+      const sec = sectionIndexAtTime(scaledSections, t);
+      if (scaledSections.length > 1) {
+        setSectionDownbeats((prev) => {
+          const next = scaledSections.map((section, index) => prev[index] ?? section.downbeatIndex);
+          const current = prev[sec] ?? scaledSections[sec]?.downbeatIndex ?? 0;
+          next[sec] = current - delta;
+          return next;
+        });
+        if (sec === 0) setDownbeatIndex((prev) => prev - delta);
+      } else {
+        setDownbeatIndex((prev) => ((prev - delta) % 4 + 4) % 4);
+      }
     } else {
       const beatDur = 60 / Math.max(1, metroBpm);
       setMetroPhase((prev) => prev - delta * beatDur);
     }
-  }, [metroMode, scaledBeats.length, metroBpm]);
+  }, [metroMode, scaledBeats.length, metroBpm, scaledSections]);
 
   const handleFixOne = useCallback(() => {
     const t = engineRef.current!.getCurrentTime();
     if (metroMode === "auto" && scaledBeats.length >= 2) {
       const nearest = findNearestBeatIndex(scaledBeats, t, fineOffsetSec);
-      setDownbeatIndex(((nearest % 4) + 4) % 4);
+      const sec = sectionIndexAtTime(scaledSections, t);
+      if (scaledSections.length > 1) {
+        setSectionDownbeats((prev) => {
+          const next = scaledSections.map((section, index) => prev[index] ?? section.downbeatIndex);
+          next[sec] = nearest;
+          return next;
+        });
+      }
+      if (scaledSections.length <= 1 || sec === 0) {
+        setDownbeatIndex(((nearest % 4) + 4) % 4);
+      }
     } else {
       setMetroPhase(t);
     }
-  }, [metroMode, scaledBeats, fineOffsetSec]);
+  }, [metroMode, scaledBeats, fineOffsetSec, scaledSections]);
 
   const songBeatInfo = useMemo(() => {
     if (metroMode === "auto" && scaledBeats.length >= 2) {
-      return getBeatStateFromMap(currentTime, scaledBeats, downbeatIndex, fineOffsetSec);
+      return getBeatStateFromMap(
+        currentTime,
+        scaledBeats,
+        downbeatIndex,
+        fineOffsetSec,
+        scaledSections,
+        sectionDownbeats
+      );
     }
     return { ...getBeatState(currentTime, metroBpm, metroPhase), localBpm: metroBpm };
-  }, [metroMode, scaledBeats, downbeatIndex, fineOffsetSec, currentTime, metroBpm, metroPhase]);
+  }, [
+    metroMode,
+    scaledBeats,
+    downbeatIndex,
+    fineOffsetSec,
+    currentTime,
+    metroBpm,
+    metroPhase,
+    scaledSections,
+    sectionDownbeats,
+  ]);
 
   const displayedBeat = previewBeat && !isPlaying ? previewBeat : songBeatInfo;
-  const liveLocalBpm = songBeatInfo.localBpm;
+  const activeSectionIndex = sectionIndexAtTime(scaledSections, currentTime);
+  const activeSection = scaledSections[activeSectionIndex];
+  const liveLocalBpm =
+    metroMode === "auto" && scaledSections.length > 1 && activeSection
+      ? Math.round(activeSection.medianBpm * beatGridScale * 10) / 10
+      : songBeatInfo.localBpm;
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -892,6 +973,8 @@ export function App() {
               beatMap={beatMap}
               beatGridScale={beatGridScale}
               liveLocalBpm={liveLocalBpm}
+              tempoChangeCount={Math.max(0, scaledSections.length - 1)}
+              activeSectionIndex={activeSectionIndex}
               beatState={displayedBeat}
               bpm={metroBpm}
               playbackRate={playbackRate}
@@ -909,6 +992,7 @@ export function App() {
               onScaleChange={(sc) => {
                 setBeatGridScale(sc);
                 setDownbeatIndex(1);
+                setSectionDownbeats([]);
               }}
               onToggleSound={() => setMetroSound((v) => !v)}
               onTogglePreview={() => {
@@ -930,6 +1014,11 @@ export function App() {
               onResetPhase={() => {
                 if (metroMode === "auto" && scaledBeats.length >= 2) {
                   setDownbeatIndex(1);
+                  setSectionDownbeats(
+                    (beatMap?.sections ?? []).map((section, index) =>
+                      index === 0 ? 1 : section.beatStartIndex
+                    )
+                  );
                   setFineOffsetSec(0);
                 } else {
                   setMetroPhase(0);
@@ -949,6 +1038,7 @@ export function App() {
             guitarPeaks={guitarTrack!.peaks}
             duration={duration}
             currentTime={currentTime}
+            tempoChanges={scaledSections.slice(1).map((section) => section.startSec)}
             vocalSegments={vadResult.segments}
             envelope={envelope}
             surpriseMode={surpriseMode}

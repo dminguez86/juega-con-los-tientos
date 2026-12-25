@@ -18,6 +18,8 @@ interface TientosCompasProps {
   beatMap: BeatMap | null;
   beatGridScale: BeatGridScale;
   liveLocalBpm: number;
+  tempoChangeCount?: number;
+  activeSectionIndex?: number;
   beatState: BeatState;
   bpm: number;
   playbackRate: number;
@@ -52,6 +54,8 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
   beatMap,
   beatGridScale,
   liveLocalBpm,
+  tempoChangeCount = 0,
+  activeSectionIndex = 0,
   beatState,
   bpm,
   playbackRate,
@@ -112,6 +116,11 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
             ) : (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-400/40">
                 {formatBpm(bpm)} BPM · Fijo
+              </span>
+            )}
+            {tempoChangeCount > 0 && isAutoActive && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/15 text-violet-200 border border-violet-400/30">
+                Cambio de ritmo · tramo {activeSectionIndex + 1}
               </span>
             )}
             {tapSyncNotice && (
