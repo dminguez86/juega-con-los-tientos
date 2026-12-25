@@ -1,9 +1,10 @@
 import React from "react";
 import { Activity, Hand, Minus, Plus, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import {
+  formatBpm,
+  isAccentBeat,
   MAX_BPM,
   MIN_BPM,
-  isAccentBeat,
   type AccentMode,
   type BeatState,
   type ClaquetaTimbre,
@@ -28,6 +29,8 @@ interface TientosCompasProps {
   phaseOffsetSec: number;
   fineOffsetSec: number;
   canAlign: boolean;
+  tapSyncCount: number;
+  tapSyncNotice: string | null;
   onModeChange: (mode: MetronomeMode) => void;
   onScaleChange: (scale: BeatGridScale) => void;
   onToggleSound: () => void;
@@ -59,6 +62,8 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
   phaseOffsetSec,
   fineOffsetSec,
   canAlign,
+  tapSyncCount,
+  tapSyncNotice,
   onModeChange,
   onScaleChange,
   onToggleSound,
@@ -74,8 +79,13 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
 }) => {
   const isAutoActive = mode === "auto" && Boolean(beatMap && beatMap.beats.length >= 2);
   const shownBpm = isAutoActive ? liveLocalBpm : bpm;
-  const effective = Math.round(shownBpm * playbackRate);
+  const effective = Math.round(shownBpm * playbackRate * 10) / 10;
   const offsetMs = Math.round((isAutoActive ? fineOffsetSec : phaseOffsetSec) * 1000);
+
+  const tapLabel =
+    tapSyncCount > 0 && tapSyncCount < 4
+      ? `Pulsa ${tapSyncCount + 1} de 4...`
+      : "Marcar 1-2-3-4";
 
   return (
     <div className="rounded-2xl border border-amber-500/25 bg-zinc-950/70 p-3 sm:p-4 space-y-3">
@@ -94,16 +104,26 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
             ) : isAutoActive && beatMap ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
                 <Activity className="w-3 h-3" />
-                ~{shownBpm} BPM · Auto ({Math.round(beatMap.minBpm * beatGridScale)}–{Math.round(beatMap.maxBpm * beatGridScale)} BPM)
+                ~{formatBpm(shownBpm)} BPM · Auto ({formatBpm(beatMap.minBpm * beatGridScale)}–
+                {formatBpm(beatMap.maxBpm * beatGridScale)})
               </span>
-            ) : null}
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-400/40">
+                {formatBpm(bpm)} BPM · Fijo
+              </span>
+            )}
+            {tapSyncNotice && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-200 border border-sky-400/40">
+                {tapSyncNotice}
+              </span>
+            )}
           </div>
           <p className="text-xs text-zinc-400 mt-0.5">
             {isAutoActive
-              ? `Sigue el pulso real de la guitarra`
-              : `${bpm} BPM fijo`}
+              ? "Sigue el pulso real de la guitarra"
+              : `${formatBpm(bpm)} BPM fijo`}
             {Math.abs(playbackRate - 1) > 0.001
-              ? ` · suena a ${effective} BPM al ${Math.round(playbackRate * 100)} %`
+              ? ` · suena a ${formatBpm(effective)} BPM al ${Math.round(playbackRate * 100)} %`
               : ""}
             {" · "}
             ajuste {offsetMs >= 0 ? "+" : ""}
@@ -135,7 +155,7 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
                   ? "bg-amber-500 text-zinc-950"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
-              title="Metrónomo clásico a BPM fijo"
+              title="Metrónomo a BPM fijo (precisión 0,1 BPM)"
             >
               BPM fijo
             </button>
@@ -194,16 +214,16 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
         })}
       </div>
 
-      {/* Tempo / Auto-Grid Controls */}
+      {/* Tempo / Auto-Grid Controls + Always-Accessible Marcar 1-2-3-4 */}
       {isAutoActive ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-zinc-400">Pulso detectado:</span>
+          <span className="text-xs text-zinc-400">Pulso:</span>
           <div className="inline-flex rounded-lg border border-zinc-700 bg-zinc-900 overflow-hidden text-xs">
             {(
               [
-                [0.5, "÷2 (Mitad)"],
-                [1, "1× (Normal)"],
-                [2, "×2 (Doble)"],
+                [0.5, "÷2"],
+                [1, "1×"],
+                [2, "×2"],
               ] as Array<[BeatGridScale, string]>
             ).map(([sc, label]) => (
               <button
@@ -223,6 +243,20 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
 
           <button
             type="button"
+            onClick={onTap}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+              tapSyncCount > 0 && tapSyncCount < 4
+                ? "bg-sky-500/25 border-sky-400 text-sky-100 animate-pulse"
+                : "bg-zinc-900 border-zinc-700 text-zinc-100 hover:border-sky-400/70"
+            }`}
+            title="Pulsa 4 veces a compás (1-2-3-4) mientras suena la canción para clavar el tempo exacto (tecla T)"
+          >
+            <Hand className="w-3.5 h-3.5 text-sky-300" />
+            {tapLabel}
+          </button>
+
+          <button
+            type="button"
             onClick={onFixOne}
             disabled={!canAlign}
             className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 cursor-pointer ml-auto"
@@ -233,25 +267,45 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-lg border border-zinc-700 bg-zinc-900 overflow-hidden">
+          <div className="inline-flex items-center rounded-lg border border-zinc-700 bg-zinc-900 overflow-hidden text-xs">
             <button
               type="button"
               onClick={() => onBpmChange(bpm - 1)}
               disabled={bpm <= MIN_BPM}
               className="p-2 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
-              aria-label="Bajar BPM"
+              aria-label="Bajar 1 BPM"
+              title="-1 BPM"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
-            <span className="px-2 text-sm font-mono font-bold text-amber-200 min-w-[4.5rem] text-center">
-              {bpm}
+            <button
+              type="button"
+              onClick={() => onBpmChange(bpm - 0.1)}
+              disabled={bpm <= MIN_BPM}
+              className="px-1.5 py-2 text-[11px] font-mono text-zinc-300 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer border-l border-zinc-800"
+              title="-0.1 BPM"
+            >
+              −0.1
+            </button>
+            <span className="px-2.5 text-sm font-mono font-bold text-amber-200 min-w-[4.2rem] text-center border-x border-zinc-800">
+              {formatBpm(bpm)}
             </span>
+            <button
+              type="button"
+              onClick={() => onBpmChange(bpm + 0.1)}
+              disabled={bpm >= MAX_BPM}
+              className="px-1.5 py-2 text-[11px] font-mono text-zinc-300 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer border-r border-zinc-800"
+              title="+0.1 BPM"
+            >
+              +0.1
+            </button>
             <button
               type="button"
               onClick={() => onBpmChange(bpm + 1)}
               disabled={bpm >= MAX_BPM}
               className="p-2 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
-              aria-label="Subir BPM"
+              aria-label="Subir 1 BPM"
+              title="+1 BPM"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -260,20 +314,24 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
             type="range"
             min={MIN_BPM}
             max={MAX_BPM}
-            step={1}
+            step={0.1}
             value={bpm}
             onChange={(e) => onBpmChange(Number(e.target.value))}
-            className="studio-slider flex-1 min-w-[120px]"
+            className="studio-slider flex-1 min-w-[110px]"
             aria-label="Tempo de la claqueta"
           />
           <button
             type="button"
             onClick={onTap}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-zinc-900 border border-zinc-700 text-zinc-100 hover:border-amber-400/70 cursor-pointer"
-            title="Marca el tempo tocando varias veces (tecla T)"
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
+              tapSyncCount > 0 && tapSyncCount < 4
+                ? "bg-sky-500/25 border-sky-400 text-sky-100 animate-pulse"
+                : "bg-zinc-900 border-zinc-700 text-zinc-100 hover:border-sky-400/70"
+            }`}
+            title="Pulsa 4 veces a compás (1-2-3-4) para clavar el tempo y el tiempo 1 (tecla T)"
           >
-            <Hand className="w-3.5 h-3.5 text-amber-300" />
-            Tap tempo
+            <Hand className="w-3.5 h-3.5 text-sky-300" />
+            {tapLabel}
           </button>
           <button
             type="button"

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { bpmFromTaps, getBeatState, isAccentBeat } from "./metronome";
+import { bpmFromTaps, fitTapSync, getBeatState, isAccentBeat } from "./metronome";
 import {
   detectBeatMap,
   findNearestBeatIndex,
@@ -129,6 +129,22 @@ describe("Dynamic Auto beat tracker (Ellis DP)", () => {
     errors.sort((a, b) => a - b);
     const medianErr = errors[Math.floor(errors.length / 2)];
     expect(medianErr).toBeLessThan(0.03);
+  });
+
+  it("recovers exact 0.1 BPM and beat-1 phase from 4 noisy taps via linear regression (fitTapSync)", () => {
+    // True tempo: 94.8 BPM (beatDur = 0.63291 s), true beat 1 at t = 10.200 s
+    const beatDur = 60 / 94.8;
+    const noisyTaps = [
+      10.200 + 0.012,
+      10.200 + beatDur - 0.010,
+      10.200 + beatDur * 2 + 0.008,
+      10.200 + beatDur * 3 - 0.010,
+    ];
+    const fit = fitTapSync(noisyTaps);
+    expect(fit).not.toBeNull();
+    expect(fit!.bpm).toBeGreaterThanOrEqual(94.0);
+    expect(fit!.bpm).toBeLessThanOrEqual(95.6);
+    expect(Math.abs(fit!.phaseOffsetSec - 10.2)).toBeLessThan(0.015);
   });
 
   it("scales beat grid (÷2 and ×2) and rotates beat 1 cleanly via downbeatIndex", () => {

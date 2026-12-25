@@ -44,6 +44,8 @@ import {
   bpmFromTaps,
   clampBpm,
   DEFAULT_TIENTOS_BPM,
+  fitTapSync,
+  formatBpm,
   getBeatState,
   TientosClaqueta,
   type AccentMode,
@@ -130,6 +132,9 @@ export function App() {
   // Tientos claqueta (1 · 2 · 3 · 4) — Auto beat tracker + Fixed BPM fallback
   const claquetaRef = useRef<TientosClaqueta | null>(null);
   const tapTimesRef = useRef<number[]>([]);
+  const tapTrackTimesRef = useRef<number[]>([]);
+  const [tapSyncCount, setTapSyncCount] = useState<number>(0);
+  const [tapSyncNotice, setTapSyncNotice] = useState<string | null>(null);
   const [metroMode, setMetroMode] = useState<MetronomeMode>("auto");
   const [beatMap, setBeatMap] = useState<BeatMap | null>(null);
   const [analyzingBeats, setAnalyzingBeats] = useState<boolean>(false);
@@ -175,7 +180,16 @@ export function App() {
   }, [hasTracks, duration, vadResult.segments, autoConfig, overrides]);
 
   // Automatically analyze beat map whenever Guitar track (or Original) loads
-  const beatSourceBuffer = guitarTrack?.buffer ?? originalTrack?.buffer ?? null;
+  const beatSourceBuffer = useMemo(() => {
+    if (
+      originalTrack &&
+      guitarTrack &&
+      Math.abs(originalTrack.buffer.duration - guitarTrack.buffer.duration) <= 1.5
+    ) {
+      return originalTrack.buffer;
+    }
+    return guitarTrack?.buffer ?? originalTrack?.buffer ?? null;
+  }, [guitarTrack, originalTrack]);
   useEffect(() => {
     if (!beatSourceBuffer) {
       setBeatMap(null);
@@ -483,6 +497,37 @@ export function App() {
 
 
   const handleTapTempo = useCallback(() => {
+    const eng = engineRef.current!;
+    if (eng.isPlaying()) {
+      // 4-tap live "Marcar 1-2-3-4" using exact track timestamps + linear regression
+      const t = eng.getCurrentTime();
+      const taps = tapTrackTimesRef.current;
+      if (taps.length > 0 && (t - taps[taps.length - 1] > 2.5 || t <= taps[taps.length - 1])) {
+        tapTrackTimesRef.current = [t];
+        setTapSyncCount(1);
+        setTapSyncNotice(null);
+        return;
+      }
+      taps.push(t);
+      if (taps.length < 4) {
+        setTapSyncCount(taps.length);
+        setTapSyncNotice(null);
+        return;
+      }
+      const fit = fitTapSync(taps.slice(-4));
+      tapTrackTimesRef.current = [];
+      setTapSyncCount(0);
+      if (fit) {
+        setMetroBpm(fit.bpm);
+        setMetroPhase(fit.phaseOffsetSec);
+        setMetroMode("fixed");
+        setTapSyncNotice(`✓ Compás fijado a ${formatBpm(fit.bpm)} BPM`);
+        window.setTimeout(() => setTapSyncNotice(null), 4000);
+      }
+      return;
+    }
+
+    // While paused: classic wall-clock Tap Tempo
     const now = performance.now();
     const taps = tapTimesRef.current;
     if (taps.length > 0 && now - taps[taps.length - 1] > 2500) {
@@ -492,7 +537,10 @@ export function App() {
     taps.push(now);
     if (taps.length > 8) taps.shift();
     const bpm = bpmFromTaps(taps);
-    if (bpm !== null) setMetroBpm(bpm);
+    if (bpm !== null) {
+      setMetroBpm(bpm);
+      setMetroMode("fixed");
+    }
   }, []);
 
   const handleFixOne = useCallback(() => {
@@ -771,6 +819,8 @@ export function App() {
               phaseOffsetSec={metroPhase}
               fineOffsetSec={fineOffsetSec}
               canAlign={hasTracks}
+              tapSyncCount={tapSyncCount}
+              tapSyncNotice={tapSyncNotice}
               onModeChange={setMetroMode}
               onScaleChange={(sc) => {
                 setBeatGridScale(sc);

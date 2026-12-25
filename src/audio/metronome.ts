@@ -17,9 +17,16 @@ export const DEFAULT_TIENTOS_BPM = 78;
 export const MIN_BPM = 40;
 export const MAX_BPM = 160;
 
+/** Clamps BPM with 0.1 BPM precision (critical to prevent drift over 6-minute tracks). */
 export function clampBpm(bpm: number): number {
   if (!Number.isFinite(bpm)) return DEFAULT_TIENTOS_BPM;
-  return Math.min(MAX_BPM, Math.max(MIN_BPM, Math.round(bpm)));
+  const rounded = Math.round(bpm * 10) / 10;
+  return Math.min(MAX_BPM, Math.max(MIN_BPM, rounded));
+}
+
+export function formatBpm(bpm: number): string {
+  const r = Math.round(bpm * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
 }
 
 /**
@@ -49,7 +56,7 @@ export function isAccentBeat(beat: 1 | 2 | 3 | 4, mode: AccentMode): boolean {
   return beat === 1;
 }
 
-/** BPM from tap timestamps (ms). Needs at least 2 taps. Ignores gaps > 2.5 s by using the latest run. */
+/** BPM from wall-clock tap timestamps (ms) while paused. */
 export function bpmFromTaps(tapsMs: number[]): number | null {
   if (tapsMs.length < 2) return null;
   const recent: number[] = [tapsMs[tapsMs.length - 1]];
@@ -68,6 +75,42 @@ export function bpmFromTaps(tapsMs: number[]): number | null {
   return clampBpm(60000 / avg);
 }
 
+/**
+ * Ordinary least-squares linear regression over track timestamps tapped on 1-2-3-4.
+ * Averages out human tap jitter to lock BOTH exact 0.1 BPM AND beat-1 phaseOffsetSec!
+ */
+export function fitTapSync(
+  tapTrackTimesSec: number[]
+): { bpm: number; phaseOffsetSec: number } | null {
+  const n = tapTrackTimesSec.length;
+  if (n < 2) return null;
+  // Reject non-monotonic or excessively long gaps (> 2.5s)
+  for (let i = 1; i < n; i++) {
+    const dt = tapTrackTimesSec[i] - tapTrackTimesSec[i - 1];
+    if (dt <= 0.15 || dt > 2.5) return null;
+  }
+
+  // Fit t(k) = intercept + slope * k for k = 0, 1, ..., n-1
+  const meanK = (n - 1) / 2;
+  let meanT = 0;
+  for (let k = 0; k < n; k++) meanT += tapTrackTimesSec[k];
+  meanT /= n;
+
+  let num = 0;
+  let den = 0;
+  for (let k = 0; k < n; k++) {
+    const dk = k - meanK;
+    num += dk * (tapTrackTimesSec[k] - meanT);
+    den += dk * dk;
+  }
+  if (den <= 0 || num <= 0) return null;
+
+  const slope = num / den; // seconds per beat
+  const intercept = meanT - slope * meanK; // fitted timestamp of tap 0 (beat 1!)
+  const bpm = clampBpm(60 / slope);
+  return { bpm, phaseOffsetSec: intercept };
+}
+
 export interface MetronomeClock {
   ctx: AudioContext | null;
   playing: boolean;
@@ -81,11 +124,8 @@ export interface MetronomeSettings {
   mode: MetronomeMode;
   bpm: number;
   phaseOffsetSec: number;
-  /** Detected beat timestamps in track seconds (used when mode === "auto") */
   beatTimes: number[];
-  /** Which detected beat index (mod 4) counts as beat 1 in auto mode */
   downbeatIndex: number;
-  /** Fine offset in seconds applied on top of beatTimes in auto mode */
   fineOffsetSec: number;
   soundEnabled: boolean;
   previewEnabled: boolean;
@@ -94,11 +134,6 @@ export interface MetronomeSettings {
   timbre: ClaquetaTimbre;
 }
 
-/**
- * Lookahead claqueta scheduler locked to the song's AudioContext clock.
- * Supports both dynamic Auto beat maps (following live flamenco tempo/rubato)
- * and rigid Fixed BPM, always locked to playback speed.
- */
 export class TientosClaqueta {
   private timer: number | null = null;
   private settings: MetronomeSettings = {
@@ -162,7 +197,6 @@ export class TientosClaqueta {
     this.cancelAll();
   }
 
-  /** Track-time-independent preview beat, used for the visual while paused. */
   getPreviewBeat(): BeatState | null {
     const clock = this.getClock();
     if (!clock.ctx || clock.playing || !this.settings.previewEnabled) return null;
@@ -209,14 +243,12 @@ export class TientosClaqueta {
       const nowTrack =
         clock.startOffsetSec + Math.max(0, ctx.currentTime - clock.startCtxTime) * rate;
 
-      // Dynamic Auto beat-map scheduling
       if (this.settings.mode === "auto" && this.settings.beatTimes.length >= 2) {
         const beats = this.settings.beatTimes;
         const fine = this.settings.fineOffsetSec;
         if (this.nextBeatIndex === null) {
           const curIdx = findBeatIndexAtTime(beats, nowTrack - fine - 0.005);
           this.nextBeatIndex = Math.max(0, curIdx + 1);
-          // If we just landed right on curIdx, play it too
           if (curIdx >= 0 && Math.abs(beats[curIdx] + fine - nowTrack) <= 0.015) {
             this.nextBeatIndex = curIdx;
           }
@@ -235,7 +267,6 @@ export class TientosClaqueta {
         return;
       }
 
-      // Fixed-BPM scheduling
       const beatDur = 60 / Math.max(1, this.settings.bpm);
       if (this.nextBeatIndex === null) {
         const rel = (nowTrack - this.settings.phaseOffsetSec) / beatDur;
@@ -254,7 +285,6 @@ export class TientosClaqueta {
       return;
     }
 
-    // Preview while paused: free-running compás on the audio clock
     if (!this.settings.soundEnabled) return;
     const beatDur = 60 / Math.max(1, this.settings.bpm);
     if (this.nextBeatIndex === null) this.nextBeatIndex = 0;

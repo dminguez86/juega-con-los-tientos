@@ -4,7 +4,7 @@ import type { BeatState } from "./metronome";
 export interface BeatMap {
   /** Exact detected beat timestamps in track seconds (sorted ascending) */
   beats: number[];
-  /** Median tempo across the recording */
+  /** Median tempo across the recording (0.1 BPM precision) */
   medianBpm: number;
   minBpm: number;
   maxBpm: number;
@@ -18,19 +18,16 @@ export interface BeatTrackerOptions {
   maxBpm?: number;
   /** Preference center for flamenco/tientos pulse (default: 88 BPM) */
   priorCenterBpm?: number;
-  /** DP tempo transition tightness (default: 120 — allows organic live flamenco rubato/drift) */
+  /** High DP transition tightness to keep a rock-steady, low-jitter compás (default: 480) */
   tightness?: number;
 }
 
 /** Fast iterative radix-2 Cooley-Tukey FFT (in-place, N must be power of 2). */
 function fftRadix2(re: Float32Array, im: Float32Array): void {
   const n = re.length;
-  // Bit-reversal permutation
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
-    for (; j & bit; bit >>= 1) {
-      j ^= bit;
-    }
+    for (; j & bit; bit >>= 1) j ^= bit;
     j ^= bit;
     if (i < j) {
       const tr = re[i]; re[i] = re[j]; re[j] = tr;
@@ -64,7 +61,8 @@ function fftRadix2(re: Float32Array, im: Float32Array): void {
 }
 
 /**
- * Computes a normalized log-spectral-flux onset strength envelope (~10.7 ms hop at 48 kHz).
+ * Computes a dual-band log-spectral-flux onset envelope weighted toward low-mid
+ * flamenco thumb/pulgar & golpe accents (60–500 Hz) + broadband strum attacks (500–4500 Hz).
  */
 export function computeOnsetEnvelope(buffer: AudioBufferLike): {
   onset: Float32Array;
@@ -78,7 +76,6 @@ export function computeOnsetEnvelope(buffer: AudioBufferLike): {
     return { onset: new Float32Array(0), fps: 100, duration };
   }
 
-  // Downsample to ~11-12 kHz for fast, crisp attack analysis
   const ds = Math.max(1, Math.round(sr / 12000));
   const sr2 = sr / ds;
   const dsLen = Math.floor(totalLen / ds);
@@ -111,8 +108,10 @@ export function computeOnsetEnvelope(buffer: AudioBufferLike): {
   }
 
   const halfBins = (win >> 1) + 1;
-  const binMin = Math.max(1, Math.floor((120 * win) / sr2));
-  const binMax = Math.min(halfBins - 1, Math.ceil((5500 * win) / sr2));
+  const lowMin = Math.max(1, Math.floor((60 * win) / sr2));
+  const lowMax = Math.min(halfBins - 1, Math.ceil((500 * win) / sr2));
+  const hiMin = Math.min(halfBins - 1, lowMax + 1);
+  const hiMax = Math.min(halfBins - 1, Math.ceil((4500 * win) / sr2));
 
   const re = new Float32Array(win);
   const im = new Float32Array(win);
@@ -127,18 +126,25 @@ export function computeOnsetEnvelope(buffer: AudioBufferLike): {
     }
     fftRadix2(re, im);
 
-    let flux = 0;
-    for (let b = binMin; b <= binMax; b++) {
+    let lowFlux = 0;
+    let hiFlux = 0;
+    for (let b = lowMin; b <= hiMax; b++) {
       const mag = Math.sqrt(re[b] * re[b] + im[b] * im[b]);
       const logMag = Math.log1p(10 * mag);
       const d = logMag - prevLogMag[b];
-      if (f > 0 && d > 0) flux += d;
+      if (f > 0 && d > 0) {
+        if (b <= lowMax) lowFlux += d;
+        else if (b >= hiMin) hiFlux += d;
+      }
       prevLogMag[b] = logMag;
     }
-    rawFlux[f] = flux;
+    // Weight low-mid compás/pulgar accents higher so rapid high-string picados don't destabilize the beat
+    const lowNorm = lowFlux / Math.max(1, lowMax - lowMin + 1);
+    const hiNorm = hiFlux / Math.max(1, hiMax - hiMin + 1);
+    rawFlux[f] = 0.65 * lowNorm + 0.35 * hiNorm;
   }
 
-  // Adaptive local-mean subtraction (0.4 s window) via prefix sum
+  // Adaptive local-mean subtraction (0.4 s window)
   const halfWin = Math.max(2, Math.round(0.2 * fps));
   const prefix = new Float64Array(numFrames + 1);
   for (let i = 0; i < numFrames; i++) {
@@ -167,8 +173,8 @@ export function computeOnsetEnvelope(buffer: AudioBufferLike): {
 }
 
 /**
- * Estimates a smooth local beat-period curve (in onset frames) across the track
- * so the DP beat tracker stays locked even when a live performance drifts or accelerates.
+ * Estimates a very smooth local beat-period curve (28 s windows, 5-point median + moving average)
+ * so the beat grid never jumps erratically between consecutive beats.
  */
 function estimateLocalPeriodFrames(
   onset: Float32Array,
@@ -188,17 +194,15 @@ function estimateLocalPeriodFrames(
     return out;
   }
 
-  // Evaluate autocorrelation in 16 s windows stepping every 8 s
-  const winFrames = Math.min(n, Math.round(16 * fps));
-  const stepFrames = Math.max(1, Math.round(8 * fps));
+  // Wide 28 s windows stepping every 12 s for musical stability
+  const winFrames = Math.min(n, Math.round(28 * fps));
+  const stepFrames = Math.max(1, Math.round(12 * fps));
   const centers: number[] = [];
   const bestLags: number[] = [];
 
   for (let start = 0; start < n; start += stepFrames) {
     const end = Math.min(n, start + winFrames);
-    if (end - start < maxLag * 2) {
-      if (centers.length > 0) break;
-    }
+    if (end - start < maxLag * 2 && centers.length > 0) break;
     const len = end - start;
     if (len < minLag * 2) break;
 
@@ -213,7 +217,6 @@ function estimateLocalPeriodFrames(
       }
       s1 /= Math.max(1, limit1 / 2);
 
-      // Add harmonic support at 2*lag (2-beat / half-bar periodicity)
       let s2 = 0;
       const lag2 = lag * 2;
       if (lag2 < len) {
@@ -224,10 +227,21 @@ function estimateLocalPeriodFrames(
         s2 /= Math.max(1, limit2 / 2);
       }
 
+      // Also check 4*lag (full 4-beat tientos compás reinforcement!)
+      let s4 = 0;
+      const lag4 = lag * 4;
+      if (lag4 < len) {
+        const limit4 = len - lag4;
+        for (let i = 0; i < limit4; i += 4) {
+          s4 += onset[start + i] * onset[start + i + lag4];
+        }
+        s4 /= Math.max(1, limit4 / 4);
+      }
+
       const bpm = (60 * fps) / lag;
       const logRatio = Math.log2(bpm / priorCenterBpm);
-      const prior = Math.exp(-0.5 * (logRatio / 0.55) ** 2);
-      const score = (s1 + 0.45 * s2) * prior;
+      const prior = Math.exp(-0.5 * (logRatio / 0.5) ** 2);
+      const score = (s1 + 0.5 * s2 + 0.35 * s4) * prior;
       if (score > bestScore) {
         bestScore = score;
         bestLag = lag;
@@ -245,14 +259,24 @@ function estimateLocalPeriodFrames(
     return out;
   }
 
-  // Median-filter 3-point to reject isolated octave jumps
-  const smoothed = bestLags.slice();
-  for (let i = 1; i < bestLags.length - 1; i++) {
-    const trio = [bestLags[i - 1], bestLags[i], bestLags[i + 1]].sort((a, b) => a - b);
-    smoothed[i] = trio[1];
+  // 5-point median filter to eliminate octave/triplet jumps
+  const med = bestLags.slice();
+  for (let i = 0; i < bestLags.length; i++) {
+    const win: number[] = [];
+    for (let d = -2; d <= 2; d++) {
+      const idx = Math.max(0, Math.min(bestLags.length - 1, i + d));
+      win.push(bestLags[idx]);
+    }
+    win.sort((a, b) => a - b);
+    med[i] = win[2];
   }
 
-  // Linearly interpolate local period for every frame
+  // Gentle 3-point moving average for butter-smooth tempo transitions
+  const smoothed = med.slice();
+  for (let i = 1; i < med.length - 1; i++) {
+    smoothed[i] = 0.25 * med[i - 1] + 0.5 * med[i] + 0.25 * med[i + 1];
+  }
+
   const periodCurve = new Float32Array(n);
   for (let f = 0; f < n; f++) {
     if (f <= centers[0]) {
@@ -271,8 +295,8 @@ function estimateLocalPeriodFrames(
 }
 
 /**
- * Dynamic Programming beat tracker (Ellis 2007 with adaptive local tempo).
- * Extracts exact beat timestamps locked to the recording's real rhythmic pulses.
+ * Low-jitter Dynamic Programming beat tracker (Ellis 2007 with high transition tightness
+ * and smooth local tempo tracking) so the metronome stays musically steady a compás.
  */
 export function detectBeatMap(
   buffer: AudioBufferLike,
@@ -281,7 +305,7 @@ export function detectBeatMap(
   const minBpm = options.minBpm ?? 55;
   const maxBpm = options.maxBpm ?? 135;
   const priorCenterBpm = options.priorCenterBpm ?? 88;
-  const tightness = options.tightness ?? 120;
+  const tightness = options.tightness ?? 480;
 
   const { onset, fps, duration } = computeOnsetEnvelope(buffer);
   const n = onset.length;
@@ -291,7 +315,6 @@ export function detectBeatMap(
 
   const periodCurve = estimateLocalPeriodFrames(onset, fps, minBpm, maxBpm, priorCenterBpm);
 
-  // Smooth onset slightly with a 3-frame triangular kernel to give clean peak gravity
   const localScore = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const prev = i > 0 ? onset[i - 1] : 0;
@@ -299,14 +322,14 @@ export function detectBeatMap(
     localScore[i] = 0.25 * prev + 0.5 * onset[i] + 0.25 * next;
   }
 
-  // Dynamic programming forward pass
   const cumScore = new Float32Array(n);
   const backlink = new Int32Array(n).fill(-1);
 
   for (let t = 0; t < n; t++) {
     const tau = periodCurve[t];
-    const pMin = Math.max(2, Math.round(tau * 0.55));
-    const pMax = Math.min(t, Math.round(tau * 1.85));
+    // Tight search window prevents sudden 2x / 0.5x jumps between adjacent beats
+    const pMin = Math.max(2, Math.round(tau * 0.78));
+    const pMax = Math.min(t, Math.round(tau * 1.28));
 
     let bestPrev = -1;
     let bestVal = 0;
@@ -329,7 +352,6 @@ export function detectBeatMap(
     }
   }
 
-  // Find best ending beat in the last ~2 seconds
   const tailFrames = Math.min(n, Math.max(4, Math.round(2.5 * fps)));
   let bestEnd = n - 1;
   let maxEndScore = -Infinity;
@@ -340,7 +362,6 @@ export function detectBeatMap(
     }
   }
 
-  // Backtrack beat frame indices
   const beatFrames: number[] = [];
   let cur = bestEnd;
   while (cur >= 0) {
@@ -349,17 +370,26 @@ export function detectBeatMap(
   }
   beatFrames.reverse();
 
-  // Convert frame indices to track seconds, compensating for the Hann FFT window onset alignment (~half window = 2 hops)
+  // Convert frame indices to track seconds, compensating for Hann FFT window alignment
   const halfWinSec = 2 / fps;
-  const beats: number[] = [];
+  const rawBeats: number[] = [];
   for (const f of beatFrames) {
     const sec = f / fps + halfWinSec;
-    if (beats.length === 0 || sec > beats[beats.length - 1] + 0.15) {
-      beats.push(sec);
+    if (rawBeats.length === 0 || sec > rawBeats[rawBeats.length - 1] + 0.15) {
+      rawBeats.push(sec);
     }
   }
 
-  // Compute tempo stats from inter-beat intervals
+  // Gentle phase-preserving smoothing pass (removes ±1-frame FFT quantization jitter!)
+  const beats = rawBeats.slice();
+  for (let pass = 0; pass < 2; pass++) {
+    const prev = beats.slice();
+    for (let i = 1; i < beats.length - 1; i++) {
+      const mid = 0.5 * (prev[i - 1] + prev[i + 1]);
+      beats[i] = 0.55 * prev[i] + 0.45 * mid;
+    }
+  }
+
   const ibiBpms: number[] = [];
   for (let i = 1; i < beats.length; i++) {
     const dt = beats[i] - beats[i - 1];
@@ -369,9 +399,10 @@ export function detectBeatMap(
   }
   ibiBpms.sort((a, b) => a - b);
 
-  const medianBpm = ibiBpms.length > 0 ? Math.round(ibiBpms[Math.floor(ibiBpms.length / 2)]) : 78;
-  const p10 = ibiBpms.length > 0 ? Math.round(ibiBpms[Math.floor(ibiBpms.length * 0.1)]) : medianBpm;
-  const p90 = ibiBpms.length > 0 ? Math.round(ibiBpms[Math.floor(ibiBpms.length * 0.9)]) : medianBpm;
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  const medianBpm = ibiBpms.length > 0 ? round1(ibiBpms[Math.floor(ibiBpms.length / 2)]) : 78;
+  const p10 = ibiBpms.length > 0 ? round1(ibiBpms[Math.floor(ibiBpms.length * 0.1)]) : medianBpm;
+  const p90 = ibiBpms.length > 0 ? round1(ibiBpms[Math.floor(ibiBpms.length * 0.9)]) : medianBpm;
 
   return {
     beats,
@@ -394,7 +425,6 @@ export function scaleBeatGrid(beats: number[], scale: BeatGridScale): number[] {
     }
     return out;
   }
-  // scale === 2: insert exact midpoints between consecutive beats
   const out: number[] = [];
   for (let i = 0; i < beats.length; i++) {
     out.push(beats[i]);
@@ -405,9 +435,6 @@ export function scaleBeatGrid(beats: number[], scale: BeatGridScale): number[] {
   return out;
 }
 
-/**
- * Binary-searches for the index of the latest beat <= timeSec (or -1 if before beats[0]).
- */
 export function findBeatIndexAtTime(beats: number[], timeSec: number): number {
   if (beats.length === 0 || timeSec < beats[0] - 1e-6) return -1;
   let lo = 0;
@@ -423,9 +450,6 @@ export function findBeatIndexAtTime(beats: number[], timeSec: number): number {
   return lo;
 }
 
-/**
- * Finds the nearest beat index to timeSec (for "Fijar el 1 aquí" in Auto mode).
- */
 export function findNearestBeatIndex(
   beats: number[],
   timeSec: number,
@@ -439,10 +463,6 @@ export function findNearestBeatIndex(
   return Math.abs(target - beats[idx]) <= Math.abs(beats[idx + 1] - target) ? idx : idx + 1;
 }
 
-/**
- * Returns the current 1-2-3-4 BeatState and local BPM from a detected beat map.
- * downbeatIndex (0..3) rotates which detected beat is counted as beat 1.
- */
 export function getBeatStateFromMap(
   trackTimeSec: number,
   beats: number[],
@@ -457,7 +477,6 @@ export function getBeatStateFromMap(
   const idx = findBeatIndexAtTime(beats, shifted);
 
   if (idx < 0) {
-    // Before first detected beat: extrapolate backwards using initial interval
     const firstDt = Math.max(0.2, beats[1] - beats[0]);
     const stepsBack = Math.floor((shifted - beats[0]) / firstDt);
     const beatIndex = stepsBack;
@@ -467,7 +486,7 @@ export function getBeatStateFromMap(
       beat: (mod + 1) as 1 | 2 | 3 | 4,
       beatIndex,
       progress,
-      localBpm: Math.round(60 / firstDt),
+      localBpm: Math.round((60 / firstDt) * 10) / 10,
     };
   }
 
@@ -489,6 +508,6 @@ export function getBeatStateFromMap(
     beat: (mod + 1) as 1 | 2 | 3 | 4,
     beatIndex,
     progress: Math.min(0.999999, Math.max(0, progress)),
-    localBpm: Math.round(60 / dt),
+    localBpm: Math.round((60 / dt) * 10) / 10,
   };
 }
