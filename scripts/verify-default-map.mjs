@@ -28,7 +28,7 @@ console.log('sample-rate independent map: times are seconds, used at both 44100 
 console.log('sections', JSON.stringify(sections));
 console.log('early tientos', beats.slice(0, 4).map((t) => t.toFixed(3)).join(' '));
 console.log('transition beats');
-for (let i = 406; i <= 414; i++) {
+for (let i = 406; i <= 430; i++) {
   const section = i >= sections[1].beatStartIndex ? 1 : 0;
   const down = sections[section].downbeatIndex;
   const label = ((i - down) % 4 + 4) % 4 + 1;
@@ -38,7 +38,7 @@ console.log('return 265.112 energy', energy(265.112).toFixed(3));
 console.log('skipped tracker click 265.309 energy', energy(265.309).toFixed(3));
 console.log('golpe 275.248 energy', energy(275.248).toFixed(3));
 
-const tangos = beats.map((t, i) => ({ t, i })).filter((x) => x.t >= 265 && x.t <= 396);
+const tangos = beats.map((t, i) => ({ t, i })).filter((x) => x.t >= 275.2 && x.t <= 396);
 const offsets = [];
 for (const x of tangos) {
   let bestT = x.t;
@@ -66,12 +66,12 @@ for (const mark of [265.112, 275.248, 300, 330, 360, 380]) {
 
 const local = [];
 for (let i = 1; i < beats.length; i++) {
-  if (beats[i] >= 265 && beats[i - 1] >= 264.9) {
+  if (beats[i] >= 275.2 && beats[i - 1] >= 274.6) {
     const dt = beats[i] - beats[i - 1];
     if (dt > 0.2 && dt < 1.2) local.push({ t: beats[i], bpm: 60 / dt });
   }
 }
-for (const start of [265, 280, 300, 320, 340, 360, 380]) {
+for (const start of [275.2, 280, 300, 320, 340, 360, 380]) {
   const win = local.filter((x) => x.t >= start && x.t < start + 16);
   if (!win.length) continue;
   const bpms = win.map((x) => x.bpm).sort((a, b) => a - b);
