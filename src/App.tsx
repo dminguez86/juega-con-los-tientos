@@ -88,6 +88,8 @@ export function App() {
   const [loadingSlot, setLoadingSlot] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showLoader, setShowLoader] = useState<boolean>(true);
+  const [loadingDefaults, setLoadingDefaults] = useState<boolean>(true);
+  const defaultLoadGen = useRef(0);
 
   // Cached vocal RMS for instant VAD slider updates
   const [voiceRmsCache, setVoiceRmsCache] = useState<{
@@ -387,6 +389,8 @@ export function App() {
 
   // File decoder
   const decodeAudioFile = async (file: File, slot: "voice" | "guitar" | "original") => {
+    defaultLoadGen.current++;
+    setLoadingDefaults(false);
     setLoadError(null);
     setLoadingSlot(slot);
     try {
@@ -417,7 +421,63 @@ export function App() {
     }
   };
 
+
+  const loadDefaultTientos = useCallback(async () => {
+    const gen = ++defaultLoadGen.current;
+    setLoadError(null);
+    setLoadingDefaults(true);
+    try {
+      const ctx = engineRef.current!.ensureContext();
+      const [voiceRes, guitarRes] = await Promise.all([
+        fetch("/audio/tientos-voz.mp3"),
+        fetch("/audio/tientos-guitarra.mp3"),
+      ]);
+      if (!voiceRes.ok || !guitarRes.ok) {
+        throw new Error("No se pudieron descargar las pistas de Tientos por defecto.");
+      }
+      const [voiceBuf, guitarBuf] = await Promise.all([
+        voiceRes.arrayBuffer(),
+        guitarRes.arrayBuffer(),
+      ]);
+      const [voiceDecoded, guitarDecoded] = await Promise.all([
+        ctx.decodeAudioData(voiceBuf),
+        ctx.decodeAudioData(guitarBuf),
+      ]);
+      if (gen !== defaultLoadGen.current) return;
+      const rms = computeRmsEnvelopeDb(voiceDecoded);
+      setVoiceRmsCache(rms);
+      setVoiceTrack({
+        name: "Tientos - Voz",
+        buffer: voiceDecoded,
+        peaks: extractWaveformPeaks(voiceDecoded, 4000),
+      });
+      setGuitarTrack({
+        name: "Tientos - Guitarra",
+        buffer: guitarDecoded,
+        peaks: extractWaveformPeaks(guitarDecoded, 4000),
+      });
+      setOriginalTrack(null);
+      setOverrides({});
+      setAutoConfig((p) => ({ ...p, seed: generateRandomSeed() }));
+      setRoundNumber(1);
+      setShowLoader(false);
+    } catch (err) {
+      if (gen !== defaultLoadGen.current) return;
+      console.error(err);
+      setLoadError("No se pudieron cargar las pistas de Tientos por defecto. Puedes subirlas a mano.");
+      setShowLoader(true);
+    } finally {
+      if (gen === defaultLoadGen.current) setLoadingDefaults(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDefaultTientos();
+  }, [loadDefaultTientos]);
+
   const handleLoadDemo = () => {
+    defaultLoadGen.current++;
+    setLoadingDefaults(false);
     setLoadError(null);
     const ctx = engineRef.current!.ensureContext();
     const demo = createDemoTracks(ctx);
@@ -676,6 +736,12 @@ export function App() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
+        {loadingDefaults && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-2.5 text-xs font-semibold text-amber-100">
+            Cargando pistas de Tientos por defecto...
+          </div>
+        )}
+
         {/* Track Loader Panel */}
         {showLoader && (
           <section className="pedal-card rounded-2xl p-4 sm:p-5 space-y-4">
@@ -689,14 +755,23 @@ export function App() {
                   Sube la pista de Voz y la pista de Guitarra, o prueba el juego al instante con el ejemplo de tientos.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleLoadDemo}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-200 transition cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Cargar ejemplo de Tientos
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadDefaultTientos()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-200 transition cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Restaurar Tientos por defecto
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLoadDemo}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 transition cursor-pointer"
+                >
+                  Ejemplo sintético
+                </button>
+              </div>
             </div>
 
             {loadError && (

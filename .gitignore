@@ -6,3 +6,5 @@ dist
 *.m4a
 *.ogg
 *.flac
+!public/audio/tientos-voz.mp3
+!public/audio/tientos-guitarra.mp3
