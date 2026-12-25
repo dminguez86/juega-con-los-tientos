@@ -36,6 +36,7 @@ interface GameHudProps {
   onToggleSurprise: () => void;
   onToggleCompareOriginal: () => void;
   onSelectPreset: (id: DifficultyPresetId) => void;
+  compas?: React.ReactNode;
 }
 
 function formatSeconds(sec: number): string {
@@ -63,6 +64,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleSurprise,
   onToggleCompareOriginal,
   onSelectPreset,
+  compas,
 }) => {
   const isSolo = hasTracks && !compareOriginal && (liveStatus === "solo" || liveStatus === "fading-out");
   const isInstrumental = hasTracks && !compareOriginal && liveStatus === "instrumental";
@@ -233,6 +235,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
         </div>
       </div>
+
+      {compas}
 
       {/* 1-Click Difficulty Preset Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-white/10">

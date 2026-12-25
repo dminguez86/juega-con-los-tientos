@@ -39,6 +39,17 @@ import { DualTrackMixerEngine } from "./audio/mixerEngine";
 import { renderMixToWavBytes, triggerWavDownload } from "./audio/wavExport";
 import { DualWaveform } from "./components/DualWaveform";
 import { GameHud } from "./components/GameHud";
+import { TientosCompas } from "./components/TientosCompas";
+import {
+  bpmFromTaps,
+  clampBpm,
+  DEFAULT_TIENTOS_BPM,
+  getBeatState,
+  TientosClaqueta,
+  type AccentMode,
+  type BeatState,
+  type ClaquetaTimbre,
+} from "./audio/metronome";
 
 interface LoadedTrack {
   name: string;
@@ -106,6 +117,18 @@ export function App() {
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [exportGuitarOnly, setExportGuitarOnly] = useState<boolean>(false);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
+
+  // Tientos claqueta (1 · 2 · 3 · 4)
+  const claquetaRef = useRef<TientosClaqueta | null>(null);
+  const tapTimesRef = useRef<number[]>([]);
+  const [metroBpm, setMetroBpm] = useState<number>(DEFAULT_TIENTOS_BPM);
+  const [metroPhase, setMetroPhase] = useState<number>(0);
+  const [metroSound, setMetroSound] = useState<boolean>(true);
+  const [metroPreview, setMetroPreview] = useState<boolean>(false);
+  const [metroVolume, setMetroVolume] = useState<number>(0.7);
+  const [metroAccent, setMetroAccent] = useState<AccentMode>("one");
+  const [metroTimbre, setMetroTimbre] = useState<ClaquetaTimbre>("claqueta");
+  const [previewBeat, setPreviewBeat] = useState<BeatState | null>(null);
 
   const hasTracks = Boolean(voiceTrack && guitarTrack);
   const duration = useMemo(() => {
@@ -223,11 +246,44 @@ export function App() {
       if (eng.isPlaying()) {
         setCurrentTime(eng.getCurrentTime());
       }
+      const preview = claquetaRef.current?.getPreviewBeat() ?? null;
+      setPreviewBeat((prev) => {
+        if (!preview && !prev) return prev;
+        if (preview && prev && preview.beat === prev.beat && preview.beatIndex === prev.beatIndex) return prev;
+        return preview;
+      });
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
   }, []);
+
+  // Claqueta scheduler shares the song AudioContext clock
+  useEffect(() => {
+    const claqueta = new TientosClaqueta(() => engineRef.current!.getClockSnapshot());
+    claquetaRef.current = claqueta;
+    claqueta.start();
+    return () => {
+      claqueta.stop();
+      claquetaRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    claquetaRef.current?.setSettings({
+      bpm: metroBpm,
+      phaseOffsetSec: metroPhase,
+      soundEnabled: metroSound,
+      previewEnabled: metroPreview && !isPlaying,
+      volume: metroVolume,
+      accent: metroAccent,
+      timbre: metroTimbre,
+    });
+  }, [metroBpm, metroPhase, metroSound, metroPreview, metroVolume, metroAccent, metroTimbre, isPlaying]);
+
+  useEffect(() => {
+    if (isPlaying && metroPreview) setMetroPreview(false);
+  }, [isPlaying, metroPreview]);
 
   // Dispose AudioContext on unmount
   useEffect(() => {
@@ -358,6 +414,31 @@ export function App() {
     });
   };
 
+
+  const handleTapTempo = useCallback(() => {
+    const now = performance.now();
+    const taps = tapTimesRef.current;
+    if (taps.length > 0 && now - taps[taps.length - 1] > 2500) {
+      tapTimesRef.current = [now];
+      return;
+    }
+    taps.push(now);
+    if (taps.length > 8) taps.shift();
+    const bpm = bpmFromTaps(taps);
+    if (bpm !== null) setMetroBpm(bpm);
+  }, []);
+
+  const handleFixOne = useCallback(() => {
+    const t = engineRef.current!.getCurrentTime();
+    setMetroPhase(t);
+  }, []);
+
+  const songBeat = useMemo(
+    () => getBeatState(currentTime, metroBpm, metroPhase),
+    [currentTime, metroBpm, metroPhase]
+  );
+  const displayedBeat = previewBeat && !isPlaying ? previewBeat : songBeat;
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -388,11 +469,20 @@ export function App() {
         }
       } else if (e.key.toLowerCase() === "l" && loopA !== null && loopB !== null) {
         setLoopEnabled((v) => !v);
+      } else if (e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        setMetroSound((v) => !v);
+      } else if (e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        handleTapTempo();
+      } else if (e.key === "1") {
+        e.preventDefault();
+        handleFixOne();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleTogglePlay, handleNewRound, hasTracks, currentTime, loopA, loopB]);
+  }, [handleTogglePlay, handleNewRound, hasTracks, currentTime, loopA, loopB, handleTapTempo, handleFixOne]);
 
   // Export WAV
   const handleExportWav = async () => {
@@ -587,6 +677,34 @@ export function App() {
           onToggleSurprise={() => setSurpriseMode((v) => !v)}
           onToggleCompareOriginal={() => setCompareOriginal((v) => !v)}
           onSelectPreset={handleSelectPreset}
+          compas={
+            <TientosCompas
+              beatState={displayedBeat}
+              bpm={metroBpm}
+              playbackRate={playbackRate}
+              soundEnabled={metroSound}
+              previewEnabled={metroPreview}
+              volume={metroVolume}
+              accent={metroAccent}
+              timbre={metroTimbre}
+              phaseOffsetSec={metroPhase}
+              canAlign={hasTracks}
+              onToggleSound={() => setMetroSound((v) => !v)}
+              onTogglePreview={() => {
+                const ctx = engineRef.current!.ensureContext();
+                if (ctx.state === "suspended") void ctx.resume();
+                setMetroPreview((v) => !v);
+              }}
+              onBpmChange={(bpm) => setMetroBpm(clampBpm(bpm))}
+              onTap={handleTapTempo}
+              onFixOne={handleFixOne}
+              onNudgePhase={(deltaMs) => setMetroPhase((p) => p + deltaMs / 1000)}
+              onResetPhase={() => setMetroPhase(0)}
+              onVolumeChange={setMetroVolume}
+              onAccentChange={setMetroAccent}
+              onTimbreChange={setMetroTimbre}
+            />
+          }
         />
 
         {/* Dual Synchronized Waveform */}
@@ -1160,7 +1278,10 @@ export function App() {
           <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">S</kbd> Modo sorpresa ·{" "}
           <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">A</kbd>/
           <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">B</kbd>/
-          <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">L</kbd> Bucle
+          <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">L</kbd> Bucle ·{" "}
+          <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">M</kbd> Claqueta ·{" "}
+          <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">T</kbd> Tap tempo ·{" "}
+          <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">1</kbd> Fijar el 1
         </footer>
       </main>
     </div>

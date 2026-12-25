@@ -63,6 +63,24 @@ export class DualTrackMixerEngine {
     return this.ctx;
   }
 
+  getClockSnapshot(): {
+    ctx: AudioContext | null;
+    playing: boolean;
+    rate: number;
+    startCtxTime: number;
+    startOffsetSec: number;
+    trackTime: number;
+  } {
+    return {
+      ctx: this.ctx,
+      playing: this.playing,
+      rate: this.params.playbackRate,
+      startCtxTime: this.startCtxTime,
+      startOffsetSec: this.startOffsetSec,
+      trackTime: this.getCurrentTime(),
+    };
+  }
+
   getDuration(): number {
     return Math.max(
       this.voiceBuffer?.duration ?? 0,
