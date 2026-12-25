@@ -19,7 +19,6 @@ interface GameHudProps {
   onNewRound: () => void;
   onSelectPreset: (id: DifficultyPresetId) => void;
   compas?: React.ReactNode;
-  compasCheck?: React.ReactNode;
   speedControls?: React.ReactNode;
 }
 
@@ -53,7 +52,6 @@ export const GameHud: React.FC<GameHudProps> = ({
   duration,
   onSeek,
   compas,
-  compasCheck,
   speedControls,
 }) => {
   const isSolo = hasTracks && (liveStatus === "solo" || liveStatus === "fading-out");
@@ -147,7 +145,6 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {compas}
-        {compasCheck}
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between font-mono text-xs text-[#b8a596]">
