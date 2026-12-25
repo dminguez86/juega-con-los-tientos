@@ -62,6 +62,7 @@ import {
   type BeatGridScale,
   type BeatMap,
 } from "./audio/beatTracker";
+import { DEFAULT_TIENTOS_BEAT_MAP } from "./audio/defaultTientosBeatMap";
 
 interface LoadedTrack {
   name: string;
@@ -140,6 +141,7 @@ export function App() {
   const [tapSyncNotice, setTapSyncNotice] = useState<string | null>(null);
   const [metroMode, setMetroMode] = useState<MetronomeMode>("auto");
   const [beatMap, setBeatMap] = useState<BeatMap | null>(null);
+  const [useDefaultBeatMap, setUseDefaultBeatMap] = useState(true);
   const [analyzingBeats, setAnalyzingBeats] = useState<boolean>(false);
   const [beatGridScale, setBeatGridScale] = useState<BeatGridScale>(1);
   const [downbeatIndex, setDownbeatIndex] = useState<number>(1);
@@ -201,6 +203,20 @@ export function App() {
       return;
     }
     let cancelled = false;
+    if (useDefaultBeatMap) {
+      const map = structuredClone(DEFAULT_TIENTOS_BEAT_MAP);
+      setBeatMap(map);
+      setBeatGridScale(1);
+      setDownbeatIndex(1);
+      setSectionDownbeats(map.sections?.map((section) => section.downbeatIndex) ?? [1]);
+      setFineOffsetSec(0);
+      if (map.beats.length >= 2) {
+        setMetroBpm(clampBpm(map.medianBpm));
+        setMetroMode("auto");
+      }
+      setAnalyzingBeats(false);
+      return;
+    }
     setAnalyzingBeats(true);
     const id = window.setTimeout(() => {
       if (cancelled) return;
@@ -221,7 +237,7 @@ export function App() {
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [beatSourceBuffer]);
+  }, [beatSourceBuffer, useDefaultBeatMap]);
 
   const scaledBeats = useMemo(() => {
     if (!beatMap || beatMap.beats.length < 2) return [];
@@ -423,6 +439,7 @@ export function App() {
       const peaks = extractWaveformPeaks(decoded, 4000);
       const track: LoadedTrack = { name: file.name, buffer: decoded, peaks };
 
+      if (slot === "guitar" || slot === "original") setUseDefaultBeatMap(false);
       if (slot === "voice") {
         const rms = computeRmsEnvelopeDb(decoded);
         setVoiceRmsCache(rms);
@@ -480,6 +497,7 @@ export function App() {
         peaks: extractWaveformPeaks(guitarDecoded, 4000),
       });
       setOriginalTrack(null);
+      setUseDefaultBeatMap(true);
       setOverrides({});
       setAutoConfig((p) => ({ ...p, seed: generateRandomSeed() }));
       setRoundNumber(1);
@@ -516,6 +534,7 @@ export function App() {
       buffer: demo.guitar,
       peaks: extractWaveformPeaks(demo.guitar, 4000),
     });
+    setUseDefaultBeatMap(false);
     setOriginalTrack({
       name: "Tientos_ejemplo_original.wav",
       buffer: demo.original,
