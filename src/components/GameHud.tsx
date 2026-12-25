@@ -10,7 +10,6 @@ import {
   Guitar,
   Trophy,
   Timer,
-  ArrowLeftRight,
 } from "lucide-react";
 import {
   DIFFICULTY_PRESETS,
@@ -29,12 +28,9 @@ interface GameHudProps {
   soloSecondsSoFar: number;
   activePreset: DifficultyPresetId | null;
   surpriseMode: boolean;
-  hasOriginal: boolean;
-  compareOriginal: boolean;
   onTogglePlay: () => void;
   onNewRound: () => void;
   onToggleSurprise: () => void;
-  onToggleCompareOriginal: () => void;
   onSelectPreset: (id: DifficultyPresetId) => void;
   compas?: React.ReactNode;
 }
@@ -57,37 +53,25 @@ export const GameHud: React.FC<GameHudProps> = ({
   soloSecondsSoFar,
   activePreset,
   surpriseMode,
-  hasOriginal,
-  compareOriginal,
   onTogglePlay,
   onNewRound,
   onToggleSurprise,
-  onToggleCompareOriginal,
   onSelectPreset,
   compas,
 }) => {
-  const isSolo = hasTracks && !compareOriginal && (liveStatus === "solo" || liveStatus === "fading-out");
-  const isInstrumental = hasTracks && !compareOriginal && liveStatus === "instrumental";
+  const isSolo = hasTracks && (liveStatus === "solo" || liveStatus === "fading-out");
+  const isInstrumental = hasTracks && liveStatus === "instrumental";
 
   const stageTheme = !hasTracks
     ? {
         border: "border-zinc-800",
         bg: "from-zinc-900/90 to-zinc-950",
         badgeBg: "bg-zinc-800 text-zinc-300",
-        title: "CARGA TUS PISTAS O PRUEBA EL EJEMPLO",
+        title: "PREPARANDO LOS TIENTOS",
         subtitle: "El cante suena siempre · La guitarra entra y sale de forma aleatoria cuando coincide con la voz",
         icon: <Guitar className="w-7 h-7 text-amber-400" />,
       }
-    : compareOriginal
-      ? {
-          border: "border-sky-500/60 shadow-[0_0_32px_rgba(56,189,248,0.18)]",
-          bg: "from-sky-950/50 via-zinc-900 to-zinc-950",
-          badgeBg: "bg-sky-500/20 text-sky-300 border border-sky-500/40",
-          title: "REFERENCIA ORIGINAL (A/B)",
-          subtitle: "Escuchando la canción original completa para comparar",
-          icon: <ArrowLeftRight className="w-7 h-7 text-sky-400" />,
-        }
-      : isSolo
+    : isSolo
         ? {
             border: "border-orange-500/80 shadow-[0_0_40px_rgba(249,115,22,0.28)]",
             bg: "from-orange-950/65 via-red-950/40 to-zinc-950",
@@ -218,21 +202,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             <span className="hidden sm:inline">{surpriseMode ? "Sorpresa ON" : "Modo sorpresa"}</span>
           </button>
 
-          {hasOriginal && (
-            <button
-              type="button"
-              onClick={onToggleCompareOriginal}
-              className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-3 rounded-xl font-semibold text-sm border transition cursor-pointer ${
-                compareOriginal
-                  ? "bg-sky-500/25 border-sky-400 text-sky-200"
-                  : "bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-sky-500/50"
-              }`}
-              title="Comparar A/B con la canción original"
-            >
-              <ArrowLeftRight className="w-4 h-4" />
-              Original
-            </button>
-          )}
         </div>
       </div>
 

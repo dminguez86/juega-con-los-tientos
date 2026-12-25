@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Upload,
-  Music2,
-  Mic,
   Guitar,
   Sliders,
   ChevronDown,
@@ -12,7 +9,6 @@ import {
   VolumeX,
   Repeat,
   AlertTriangle,
-  Sparkles,
   CheckCircle2,
 } from "lucide-react";
 import {
@@ -34,7 +30,6 @@ import {
   type SilenceBehavior,
   type TimelineBlock,
 } from "./audio/automation";
-import { createDemoTracks } from "./audio/demoTracks";
 import { DualTrackMixerEngine } from "./audio/mixerEngine";
 import { renderMixToWavBytes, triggerWavDownload } from "./audio/wavExport";
 import { DualWaveform } from "./components/DualWaveform";
@@ -54,7 +49,6 @@ import {
   type MetronomeMode,
 } from "./audio/metronome";
 import {
-  detectBeatMapWithSections,
   findNearestBeatIndex,
   getBeatStateFromMap,
   scaleBeatGrid,
@@ -86,10 +80,7 @@ export function App() {
   // Tracks
   const [voiceTrack, setVoiceTrack] = useState<LoadedTrack | null>(null);
   const [guitarTrack, setGuitarTrack] = useState<LoadedTrack | null>(null);
-  const [originalTrack, setOriginalTrack] = useState<LoadedTrack | null>(null);
-  const [loadingSlot, setLoadingSlot] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [showLoader, setShowLoader] = useState<boolean>(true);
   const [loadingDefaults, setLoadingDefaults] = useState<boolean>(true);
   const defaultLoadGen = useRef(0);
 
@@ -121,7 +112,6 @@ export function App() {
   const [guitarMuted, setGuitarMuted] = useState<boolean>(false);
   const [guitarOffsetMs, setGuitarOffsetMs] = useState<number>(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
-  const [compareOriginal, setCompareOriginal] = useState<boolean>(false);
 
   // A-B Loop
   const [loopEnabled, setLoopEnabled] = useState<boolean>(false);
@@ -141,7 +131,6 @@ export function App() {
   const [tapSyncNotice, setTapSyncNotice] = useState<string | null>(null);
   const [metroMode, setMetroMode] = useState<MetronomeMode>("auto");
   const [beatMap, setBeatMap] = useState<BeatMap | null>(null);
-  const [useDefaultBeatMap, setUseDefaultBeatMap] = useState(true);
   const [analyzingBeats, setAnalyzingBeats] = useState<boolean>(false);
   const [beatGridScale, setBeatGridScale] = useState<BeatGridScale>(1);
   const [downbeatIndex, setDownbeatIndex] = useState<number>(1);
@@ -186,58 +175,25 @@ export function App() {
   }, [hasTracks, duration, vadResult.segments, autoConfig, overrides]);
 
   // Automatically analyze beat map whenever Guitar track (or Original) loads
-  const beatSourceBuffer = useMemo(() => {
-    if (
-      originalTrack &&
-      guitarTrack &&
-      Math.abs(originalTrack.buffer.duration - guitarTrack.buffer.duration) <= 1.5
-    ) {
-      return originalTrack.buffer;
-    }
-    return guitarTrack?.buffer ?? originalTrack?.buffer ?? null;
-  }, [guitarTrack, originalTrack]);
+  const beatSourceBuffer = guitarTrack?.buffer ?? null;
   useEffect(() => {
     if (!beatSourceBuffer) {
       setBeatMap(null);
       setAnalyzingBeats(false);
       return;
     }
-    let cancelled = false;
-    if (useDefaultBeatMap) {
-      const map = structuredClone(DEFAULT_TIENTOS_BEAT_MAP);
-      setBeatMap(map);
-      setBeatGridScale(1);
-      setDownbeatIndex(1);
-      setSectionDownbeats(map.sections?.map((section) => section.downbeatIndex) ?? [1]);
-      setFineOffsetSec(0);
-      if (map.beats.length >= 2) {
-        setMetroBpm(clampBpm(map.medianBpm));
-        setMetroMode("auto");
-      }
-      setAnalyzingBeats(false);
-      return;
+    const map = structuredClone(DEFAULT_TIENTOS_BEAT_MAP);
+    setBeatMap(map);
+    setBeatGridScale(1);
+    setDownbeatIndex(1);
+    setSectionDownbeats(map.sections?.map((section) => section.downbeatIndex) ?? [1]);
+    setFineOffsetSec(0);
+    if (map.beats.length >= 2) {
+      setMetroBpm(clampBpm(map.medianBpm));
+      setMetroMode("auto");
     }
-    setAnalyzingBeats(true);
-    const id = window.setTimeout(() => {
-      if (cancelled) return;
-      const map = detectBeatMapWithSections(beatSourceBuffer);
-      if (cancelled) return;
-      setBeatMap(map);
-      setBeatGridScale(1);
-      setDownbeatIndex(1);
-      setSectionDownbeats(map.sections?.map((section) => section.downbeatIndex) ?? [1]);
-      setFineOffsetSec(0);
-      if (map.beats.length >= 2) {
-        setMetroBpm(clampBpm(map.medianBpm));
-        setMetroMode("auto");
-      }
-      setAnalyzingBeats(false);
-    }, 25);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(id);
-    };
-  }, [beatSourceBuffer, useDefaultBeatMap]);
+    setAnalyzingBeats(false);
+  }, [beatSourceBuffer]);
 
   const scaledBeats = useMemo(() => {
     if (!beatMap || beatMap.beats.length < 2) return [];
@@ -266,17 +222,14 @@ export function App() {
     engine.setBuffers(
       voiceTrack?.buffer ?? null,
       guitarTrack?.buffer ?? null,
-      originalTrack?.buffer ?? null
+      null
     );
     setIsPlaying(false);
     setCurrentTime(0);
     setLoopA(null);
     setLoopB(null);
     setLoopEnabled(false);
-    if (voiceTrack && guitarTrack) {
-      setShowLoader(false);
-    }
-  }, [voiceTrack, guitarTrack, originalTrack]);
+  }, [voiceTrack, guitarTrack]);
 
   // Sync envelope to engine
   useEffect(() => {
@@ -292,7 +245,7 @@ export function App() {
       guitarMuted,
       guitarOffsetMs,
       playbackRate,
-      compareOriginal,
+      compareOriginal: false,
       loopEnabled,
       loopA,
       loopB,
@@ -304,7 +257,6 @@ export function App() {
     guitarMuted,
     guitarOffsetMs,
     playbackRate,
-    compareOriginal,
     loopEnabled,
     loopA,
     loopB,
@@ -426,42 +378,6 @@ export function App() {
     return getLiveGameStatus(envelope, currentTime, autoConfig.floorGain);
   }, [envelope, currentTime, autoConfig.floorGain]);
 
-  // File decoder
-  const decodeAudioFile = async (file: File, slot: "voice" | "guitar" | "original") => {
-    defaultLoadGen.current++;
-    setLoadingDefaults(false);
-    setLoadError(null);
-    setLoadingSlot(slot);
-    try {
-      const ctx = engineRef.current!.ensureContext();
-      const arrayBuf = await file.arrayBuffer();
-      const decoded = await ctx.decodeAudioData(arrayBuf);
-      const peaks = extractWaveformPeaks(decoded, 4000);
-      const track: LoadedTrack = { name: file.name, buffer: decoded, peaks };
-
-      if (slot === "guitar" || slot === "original") setUseDefaultBeatMap(false);
-      if (slot === "voice") {
-        const rms = computeRmsEnvelopeDb(decoded);
-        setVoiceRmsCache(rms);
-        setVoiceTrack(track);
-        setOverrides({});
-        setAutoConfig((p) => ({ ...p, seed: generateRandomSeed() }));
-      } else if (slot === "guitar") {
-        setGuitarTrack(track);
-      } else {
-        setOriginalTrack(track);
-      }
-    } catch (err) {
-      setLoadError(
-        `No se pudo cargar ${file.name}. Comprueba que sea un archivo WAV, MP3, M4A, OGG o FLAC válido.`
-      );
-      console.error(err);
-    } finally {
-      setLoadingSlot(null);
-    }
-  };
-
-
   const loadDefaultTientos = useCallback(async () => {
     const gen = ++defaultLoadGen.current;
     setLoadError(null);
@@ -496,17 +412,13 @@ export function App() {
         buffer: guitarDecoded,
         peaks: extractWaveformPeaks(guitarDecoded, 4000),
       });
-      setOriginalTrack(null);
-      setUseDefaultBeatMap(true);
       setOverrides({});
       setAutoConfig((p) => ({ ...p, seed: generateRandomSeed() }));
       setRoundNumber(1);
-      setShowLoader(false);
     } catch (err) {
       if (gen !== defaultLoadGen.current) return;
       console.error(err);
-      setLoadError("No se pudieron cargar las pistas de Tientos por defecto. Puedes subirlas a mano.");
-      setShowLoader(true);
+      setLoadError("No se pudieron cargar las pistas de Tientos por defecto.");
     } finally {
       if (gen === defaultLoadGen.current) setLoadingDefaults(false);
     }
@@ -515,36 +427,6 @@ export function App() {
   useEffect(() => {
     void loadDefaultTientos();
   }, [loadDefaultTientos]);
-
-  const handleLoadDemo = () => {
-    defaultLoadGen.current++;
-    setLoadingDefaults(false);
-    setLoadError(null);
-    const ctx = engineRef.current!.ensureContext();
-    const demo = createDemoTracks(ctx);
-    const rms = computeRmsEnvelopeDb(demo.voice);
-    setVoiceRmsCache(rms);
-    setVoiceTrack({
-      name: "Tientos_ejemplo_cante.wav",
-      buffer: demo.voice,
-      peaks: extractWaveformPeaks(demo.voice, 4000),
-    });
-    setGuitarTrack({
-      name: "Tientos_ejemplo_guitarra.wav",
-      buffer: demo.guitar,
-      peaks: extractWaveformPeaks(demo.guitar, 4000),
-    });
-    setUseDefaultBeatMap(false);
-    setOriginalTrack({
-      name: "Tientos_ejemplo_original.wav",
-      buffer: demo.original,
-      peaks: extractWaveformPeaks(demo.original, 4000),
-    });
-    setOverrides({});
-    setAutoConfig((p) => ({ ...p, seed: generateRandomSeed() }));
-    setRoundNumber(1);
-    setShowLoader(false);
-  };
 
   const handleTogglePlay = useCallback(() => {
     if (!hasTracks) return;
@@ -822,16 +704,6 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowLoader((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 transition cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5 text-amber-400" />
-              {hasTracks ? "Cambiar pistas" : "Cargar pistas"}
-            </button>
-          </div>
         </div>
       </header>
 
@@ -842,119 +714,20 @@ export function App() {
           </div>
         )}
 
-        {/* Track Loader Panel */}
-        {showLoader && (
-          <section className="pedal-card rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Music2 className="w-4 h-4 text-amber-400" />
-                  Carga tus pistas separadas (100 % en local en tu navegador)
-                </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Sube la pista de Voz y la pista de Guitarra, o prueba el juego al instante con el ejemplo de tientos.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void loadDefaultTientos()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-200 transition cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Restaurar Tientos por defecto
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLoadDemo}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 transition cursor-pointer"
-                >
-                  Ejemplo sintético
-                </button>
-              </div>
-            </div>
-
-            {loadError && (
-              <div className="rounded-xl bg-red-950/60 border border-red-500/50 px-3.5 py-2.5 text-xs text-red-200 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
-                {loadError}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {/* Voice Upload */}
-              <label className="group flex flex-col justify-between rounded-xl border border-dashed border-emerald-500/45 bg-emerald-950/15 hover:bg-emerald-950/30 p-3.5 cursor-pointer transition">
-                <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs">
-                  <Mic className="w-4 h-4" />
-                  1. Pista de Voz (Cante) *
-                </div>
-                <p className="text-[11px] text-zinc-400 mt-1.5 truncate">
-                  {loadingSlot === "voice"
-                    ? "Decodificando audio..."
-                    : voiceTrack
-                      ? `✓ ${voiceTrack.name} (${formatSec(voiceTrack.buffer.duration)})`
-                      : "Se mantiene siempre encendida"}
-                </p>
-                <input
-                  type="file"
-                  accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void decodeAudioFile(f, "voice");
-                  }}
-                />
-              </label>
-
-              {/* Guitar Upload */}
-              <label className="group flex flex-col justify-between rounded-xl border border-dashed border-amber-500/45 bg-amber-950/15 hover:bg-amber-950/30 p-3.5 cursor-pointer transition">
-                <div className="flex items-center gap-2 text-amber-300 font-bold text-xs">
-                  <Guitar className="w-4 h-4" />
-                  2. Pista de Guitarra (Toque) *
-                </div>
-                <p className="text-[11px] text-zinc-400 mt-1.5 truncate">
-                  {loadingSlot === "guitar"
-                    ? "Decodificando audio..."
-                    : guitarTrack
-                      ? `✓ ${guitarTrack.name} (${formatSec(guitarTrack.buffer.duration)})`
-                      : "Entra y sale al coincidir con la voz"}
-                </p>
-                <input
-                  type="file"
-                  accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void decodeAudioFile(f, "guitar");
-                  }}
-                />
-              </label>
-
-              {/* Optional Original Upload */}
-              <label className="group flex flex-col justify-between rounded-xl border border-dashed border-zinc-700 bg-zinc-900/40 hover:bg-zinc-900/80 p-3.5 cursor-pointer transition">
-                <div className="flex items-center gap-2 text-sky-300 font-bold text-xs">
-                  <Music2 className="w-4 h-4" />
-                  3. Canción original (opcional)
-                </div>
-                <p className="text-[11px] text-zinc-400 mt-1.5 truncate">
-                  {loadingSlot === "original"
-                    ? "Decodificando audio..."
-                    : originalTrack
-                      ? `✓ ${originalTrack.name}`
-                      : "Para comparar A/B con un toque"}
-                </p>
-                <input
-                  type="file"
-                  accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void decodeAudioFile(f, "original");
-                  }}
-                />
-              </label>
-            </div>
-          </section>
+        {loadError && (
+          <div className="rounded-xl bg-red-950/60 border border-red-500/50 px-4 py-3 text-xs text-red-200 flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
+              {loadError}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadDefaultTientos()}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/20 hover:bg-red-500/30 border border-red-400/50 text-red-100 transition cursor-pointer"
+            >
+              Reintentar carga
+            </button>
+          </div>
         )}
 
         {/* Sync Mismatch Warning */}
@@ -978,12 +751,9 @@ export function App() {
           soloSecondsSoFar={liveHud.soloSecondsSoFar}
           activePreset={activePreset}
           surpriseMode={surpriseMode}
-          hasOriginal={Boolean(originalTrack)}
-          compareOriginal={compareOriginal}
           onTogglePlay={handleTogglePlay}
           onNewRound={handleNewRound}
           onToggleSurprise={() => setSurpriseMode((v) => !v)}
-          onToggleCompareOriginal={() => setCompareOriginal((v) => !v)}
           onSelectPreset={handleSelectPreset}
           compas={
             <TientosCompas
