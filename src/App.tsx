@@ -56,7 +56,7 @@ import {
   type BeatGridScale,
   type BeatMap,
 } from "./audio/beatTracker";
-import { DEFAULT_TIENTOS_BEAT_MAP } from "./audio/defaultTientosBeatMap";
+import { DEFAULT_TIENTOS_BEAT_MAP, METRONOME_STOP_SEC } from "./audio/defaultTientosBeatMap";
 
 interface LoadedTrack {
   name: string;
@@ -337,6 +337,7 @@ export function App() {
       volume: metroVolume,
       accent: metroAccent,
       timbre: metroTimbre,
+      stopAtSec: METRONOME_STOP_SEC,
     });
   }, [
     metroMode,
@@ -606,7 +607,12 @@ export function App() {
     sectionDownbeats,
   ]);
 
-  const displayedBeat = previewBeat && !isPlaying ? previewBeat : songBeatInfo;
+  const displayedBeat =
+    previewBeat && !isPlaying
+      ? previewBeat
+      : currentTime >= METRONOME_STOP_SEC
+        ? { ...songBeatInfo, idle: true }
+        : songBeatInfo;
   const activeSectionIndex = sectionIndexAtTime(scaledSections, currentTime);
   const activeSection = scaledSections[activeSectionIndex];
   const liveLocalBpm =

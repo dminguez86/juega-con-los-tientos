@@ -7,6 +7,9 @@ import type { BeatMap } from "./beatTracker";
  * Tientos keeps that pulse through the bridge until the corte at 4:34.5.
  * Tangos starts on the golpe at 275.248 s, which is beat 1, and the marker is at 4:35.
  */
+/** The claqueta stops at 6:27. */
+export const METRONOME_STOP_SEC = 387;
+
 export const DEFAULT_TIENTOS_BEAT_MAP: BeatMap = {
   medianBpm: 93.9,
   minBpm: 92.5,
@@ -102,10 +105,7 @@ export const DEFAULT_TIENTOS_BEAT_MAP: BeatMap = {
     376.221333, 376.601073, 376.974407, 377.340793, 377.704000, 378.067207, 378.432513, 378.799487,
     379.164793, 379.528540, 379.893307, 380.257640, 380.618640, 380.979747, 381.344513, 381.712027,
     382.079973, 382.448027, 382.816513, 383.187747, 383.563720, 383.944000, 384.324820, 384.704513,
-    385.085333, 385.465613, 385.843207, 386.222900, 386.608027, 386.994127, 387.378667, 387.762127,
-    388.142947, 388.519460, 388.893333, 389.266667, 389.640000, 390.013333, 390.386667, 390.760000,
-    391.133333, 391.506667, 391.880000, 392.253333, 392.626667, 393.000000, 393.373333, 393.746667,
-    394.120000, 394.493333,
+    385.085333, 385.465613, 385.843207, 386.222900, 386.608027, 386.994127,
   ],
   sections: [
     {
@@ -120,10 +120,10 @@ export const DEFAULT_TIENTOS_BEAT_MAP: BeatMap = {
     {
       index: 1,
       startSec: 275.000000,
-      endSec: 396.683667,
+      endSec: 387.000000,
       medianBpm: 156.500000,
       beatStartIndex: 425,
-      beatEndIndex: 738,
+      beatEndIndex: 718,
       downbeatIndex: 425,
     },
   ],

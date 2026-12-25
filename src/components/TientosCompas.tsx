@@ -203,7 +203,7 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
       {/* 1 · 2 · 3 · 4 Visual Compás */}
       <div className="grid grid-cols-4 gap-2 sm:gap-3" aria-label="Compás 1 2 3 4">
         {([1, 2, 3, 4] as const).map((n) => {
-          const active = beatState.beat === n;
+          const active = !beatState.idle && beatState.beat === n;
           const accented = isAccentBeat(n, accent);
           const activeClass = accented
             ? "bg-gradient-to-b from-amber-300 to-orange-500 text-zinc-950 border-amber-200 shadow-[0_0_28px_rgba(251,191,36,0.55)] scale-[1.03]"

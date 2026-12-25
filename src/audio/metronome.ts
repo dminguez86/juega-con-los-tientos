@@ -11,6 +11,7 @@ export interface BeatState {
   beatIndex: number;
   /** Progress through the current beat, 0..1 */
   progress: number;
+  idle?: boolean;
 }
 
 export const DEFAULT_TIENTOS_BPM = 78;
@@ -134,6 +135,7 @@ export interface MetronomeSettings {
   volume: number;
   accent: AccentMode;
   timbre: ClaquetaTimbre;
+  stopAtSec?: number;
 }
 
 export class TientosClaqueta {
@@ -264,7 +266,12 @@ export class TientosClaqueta {
           const beatTrack = beats[this.nextBeatIndex] + fine;
           const when = clock.startCtxTime + (beatTrack - clock.startOffsetSec) / rate;
           if (when > horizon) break;
-          if (when >= ctx.currentTime - 0.015 && beatTrack >= -1e-4) {
+          const stopAt = this.settings.stopAtSec;
+          if (
+            when >= ctx.currentTime - 0.015 &&
+            beatTrack >= -1e-4 &&
+            (stopAt === undefined || beatTrack < stopAt)
+          ) {
             const logicalIdx =
               this.nextBeatIndex -
               downbeatForBeatIndex(
@@ -290,7 +297,12 @@ export class TientosClaqueta {
         const beatTrack = this.settings.phaseOffsetSec + this.nextBeatIndex * beatDur;
         const when = clock.startCtxTime + (beatTrack - clock.startOffsetSec) / rate;
         if (when > horizon) break;
-        if (when >= ctx.currentTime - 0.015 && beatTrack >= -1e-4) {
+        const stopAt = this.settings.stopAtSec;
+        if (
+          when >= ctx.currentTime - 0.015 &&
+          beatTrack >= -1e-4 &&
+          (stopAt === undefined || beatTrack < stopAt)
+        ) {
           this.playBeat(ctx, Math.max(when, ctx.currentTime), this.nextBeatIndex);
         }
         this.nextBeatIndex++;
