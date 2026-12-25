@@ -38,6 +38,7 @@ interface TientosCompasProps {
   onBpmChange: (bpm: number) => void;
   onTap: () => void;
   onFixOne: () => void;
+  onShiftBeat: (delta: -1 | 1) => void;
   onNudgePhase: (deltaMs: number) => void;
   onResetPhase: () => void;
   onVolumeChange: (volume: number) => void;
@@ -71,6 +72,7 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
   onBpmChange,
   onTap,
   onFixOne,
+  onShiftBeat,
   onNudgePhase,
   onResetPhase,
   onVolumeChange,
@@ -255,6 +257,25 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
             {tapLabel}
           </button>
 
+
+          <button
+            type="button"
+            onClick={() => onShiftBeat(-1)}
+            disabled={!canAlign}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-900 border border-zinc-700 text-zinc-100 hover:border-amber-400/70 disabled:opacity-40 cursor-pointer"
+            title="Desplazar compás 1 tiempo hacia atrás"
+          >
+            ◀ −1
+          </button>
+          <button
+            type="button"
+            onClick={() => onShiftBeat(1)}
+            disabled={!canAlign}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-900 border border-zinc-700 text-zinc-100 hover:border-amber-400/70 disabled:opacity-40 cursor-pointer"
+            title="Desplazar compás 1 tiempo hacia delante"
+          >
+            ▶ +1
+          </button>
           <button
             type="button"
             onClick={onFixOne}
@@ -332,6 +353,25 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
           >
             <Hand className="w-3.5 h-3.5 text-sky-300" />
             {tapLabel}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onShiftBeat(-1)}
+            disabled={!canAlign}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-900 border border-zinc-700 text-zinc-100 hover:border-amber-400/70 disabled:opacity-40 cursor-pointer"
+            title="Desplazar compás 1 tiempo hacia atrás"
+          >
+            ◀ −1
+          </button>
+          <button
+            type="button"
+            onClick={() => onShiftBeat(1)}
+            disabled={!canAlign}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-900 border border-zinc-700 text-zinc-100 hover:border-amber-400/70 disabled:opacity-40 cursor-pointer"
+            title="Desplazar compás 1 tiempo hacia delante"
+          >
+            ▶ +1
           </button>
           <button
             type="button"

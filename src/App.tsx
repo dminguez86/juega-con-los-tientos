@@ -543,6 +543,15 @@ export function App() {
     }
   }, []);
 
+  const handleShiftBeat = useCallback((delta: -1 | 1) => {
+    if (metroMode === "auto" && scaledBeats.length >= 2) {
+      setDownbeatIndex((prev) => ((prev - delta) % 4 + 4) % 4);
+    } else {
+      const beatDur = 60 / Math.max(1, metroBpm);
+      setMetroPhase((prev) => prev - delta * beatDur);
+    }
+  }, [metroMode, scaledBeats.length, metroBpm]);
+
   const handleFixOne = useCallback(() => {
     const t = engineRef.current!.getCurrentTime();
     if (metroMode === "auto" && scaledBeats.length >= 2) {
@@ -835,6 +844,7 @@ export function App() {
               onBpmChange={(bpm) => setMetroBpm(clampBpm(bpm))}
               onTap={handleTapTempo}
               onFixOne={handleFixOne}
+              onShiftBeat={handleShiftBeat}
               onNudgePhase={(deltaMs) => {
                 if (metroMode === "auto" && scaledBeats.length >= 2) {
                   setFineOffsetSec((p) => p + deltaMs / 1000);

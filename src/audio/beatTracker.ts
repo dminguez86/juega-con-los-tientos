@@ -298,6 +298,23 @@ function estimateLocalPeriodFrames(
  * Low-jitter Dynamic Programming beat tracker (Ellis 2007 with high transition tightness
  * and smooth local tempo tracking) so the metronome stays musically steady a compás.
  */
+/** First moment the recording is actually audible (skips leading digital silence). */
+export function firstAudibleTime(buffer: AudioBufferLike, threshold = 0.008): number {
+  const sr = buffer.sampleRate;
+  const ch0 = buffer.getChannelData(0);
+  const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
+  const win = Math.max(1, Math.floor(sr * 0.02));
+  for (let i = 0; i + win <= buffer.length; i += win) {
+    let sum = 0;
+    for (let k = 0; k < win; k++) {
+      const s = ch1 ? 0.5 * (ch0[i + k] + ch1[i + k]) : ch0[i + k];
+      sum += s * s;
+    }
+    if (Math.sqrt(sum / win) >= threshold) return i / sr;
+  }
+  return 0;
+}
+
 export function detectBeatMap(
   buffer: AudioBufferLike,
   options: BeatTrackerOptions = {}
@@ -380,8 +397,12 @@ export function detectBeatMap(
     }
   }
 
-  // Gentle phase-preserving smoothing pass (removes ±1-frame FFT quantization jitter!)
-  const beats = rawBeats.slice();
+  // Drop beats that fall in the leading silence. On David's guitar WAV the tracker
+  // invented beats from 0.6 s while the guitar only enters at 4.44 s, and that
+  // silent grid made the first real attack land on beat 3 while t=0 showed beat 4.
+  const audibleAt = firstAudibleTime(buffer);
+  const beatsAll = rawBeats.filter((sec) => sec >= audibleAt - 0.08);
+  const beats = (beatsAll.length >= 2 ? beatsAll : rawBeats).slice();
   for (let pass = 0; pass < 2; pass++) {
     const prev = beats.slice();
     for (let i = 1; i < beats.length - 1; i++) {
@@ -477,15 +498,14 @@ export function getBeatStateFromMap(
   const idx = findBeatIndexAtTime(beats, shifted);
 
   if (idx < 0) {
+    // Before the first detected beat, wait on the label of that first beat
+    // (beat 1 by default) instead of counting backward into the previous 4.
     const firstDt = Math.max(0.2, beats[1] - beats[0]);
-    const stepsBack = Math.floor((shifted - beats[0]) / firstDt);
-    const beatIndex = stepsBack;
-    const mod = (((beatIndex - downbeatIndex) % 4) + 4) % 4;
-    const progress = Math.min(0.999999, Math.max(0, (shifted - (beats[0] + stepsBack * firstDt)) / firstDt));
+    const mod = (((0 - downbeatIndex) % 4) + 4) % 4;
     return {
       beat: (mod + 1) as 1 | 2 | 3 | 4,
-      beatIndex,
-      progress,
+      beatIndex: 0,
+      progress: 0,
       localBpm: Math.round((60 / firstDt) * 10) / 10,
     };
   }

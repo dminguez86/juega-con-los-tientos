@@ -163,3 +163,68 @@ describe("Dynamic Auto beat tracker (Ellis DP)", () => {
     expect(getBeatStateFromMap(1.05, beats, 2, 0).beat).toBe(3);
   });
 });
+
+describe("Beat 1 alignment at the start", () => {
+  it("starts on beat 1, not beat 4, before the first detected beat", () => {
+    const beats = [4.438, 5.081, 5.724, 6.364, 6.999];
+    expect(getBeatStateFromMap(0, beats, 0, 0).beat).toBe(1);
+    expect(getBeatStateFromMap(4.0, beats, 0, 0).beat).toBe(1);
+    expect(getBeatStateFromMap(4.45, beats, 0, 0).beat).toBe(1);
+    expect(getBeatStateFromMap(5.09, beats, 0, 0).beat).toBe(2);
+    expect(getBeatStateFromMap(5.73, beats, 0, 0).beat).toBe(3);
+    expect(getBeatStateFromMap(6.37, beats, 0, 0).beat).toBe(4);
+    expect(getBeatStateFromMap(7.01, beats, 0, 0).beat).toBe(1);
+  });
+
+  it("drops leading silent beats so the first audible attack is beat 1", () => {
+    const sr = 12000;
+    const duration = 12;
+    const length = sr * duration;
+    const data = new Float32Array(length);
+    const clicks: number[] = [];
+    for (let t0 = 4.44; t0 < 11.5; t0 += 60 / 94) clicks.push(t0);
+    for (const t0 of clicks) {
+      const start = Math.floor(t0 * sr);
+      for (let i = 0; i < Math.floor(0.03 * sr) && start + i < length; i++) {
+        const env = Math.exp((-i / sr) * 80);
+        data[start + i] += Math.sin((2 * Math.PI * 180 * i) / sr) * env * 0.7;
+      }
+    }
+    const buf = {
+      sampleRate: sr,
+      length,
+      numberOfChannels: 1,
+      duration,
+      getChannelData: () => data,
+    };
+    const map = detectBeatMap(buf);
+    expect(map.beats.length).toBeGreaterThan(4);
+    expect(map.beats[0]).toBeGreaterThan(4.2);
+    expect(map.beats[0]).toBeLessThan(4.7);
+    expect(getBeatStateFromMap(0, map.beats, 0, 0).beat).toBe(1);
+    expect(getBeatStateFromMap(map.beats[0] + 0.01, map.beats, 0, 0).beat).toBe(1);
+  });
+
+  it("treats the first tap of Marcar 1-2-3-4 as beat 1, and the beat after tap 4 as beat 1", () => {
+    const beatDur = 60 / 94;
+    const taps = [8, 8 + beatDur, 8 + 2 * beatDur, 8 + 3 * beatDur];
+    const fit = fitTapSync(taps);
+    expect(fit).not.toBeNull();
+    expect(getBeatState(taps[0], fit!.bpm, fit!.phaseOffsetSec).beat).toBe(1);
+    expect(getBeatState(taps[1], fit!.bpm, fit!.phaseOffsetSec).beat).toBe(2);
+    expect(getBeatState(taps[2], fit!.bpm, fit!.phaseOffsetSec).beat).toBe(3);
+    expect(getBeatState(taps[3], fit!.bpm, fit!.phaseOffsetSec).beat).toBe(4);
+    expect(getBeatState(taps[3] + beatDur, fit!.bpm, fit!.phaseOffsetSec).beat).toBe(1);
+  });
+
+  it("shifts the compás by one beat with −1 / +1", () => {
+    const beats = [1, 1.64, 2.28, 2.92, 3.56];
+    // +1 tiempo: the beat that was 4 becomes 1? Rotate downbeat.
+    // downbeatIndex increases? We define +1 as moving the displayed count forward by one.
+    const plus = ((0 - 1) % 4 + 4) % 4;
+    const minus = ((0 - -1) % 4 + 4) % 4;
+    expect(getBeatStateFromMap(1.01, beats, 0, 0).beat).toBe(1);
+    expect(getBeatStateFromMap(1.01, beats, plus, 0).beat).toBe(2);
+    expect(getBeatStateFromMap(1.01, beats, minus, 0).beat).toBe(4);
+  });
+});
