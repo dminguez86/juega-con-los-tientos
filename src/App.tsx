@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  CompasRollingEvaluator,
+  DEFAULT_MIC_LATENCY_MS,
+  MicCompasMonitor,
+  evaluateOnsetAgainstBeats,
+  type CompasStatus,
+  type CompasStrictness,
+} from "./audio/compasMonitor";
+import {
   Guitar,
   Sliders,
   ChevronDown,
@@ -113,6 +121,13 @@ export function App() {
   const [guitarOffsetMs, setGuitarOffsetMs] = useState<number>(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [pitchSemitones, setPitchSemitones] = useState<number>(0);
+  const [micOn, setMicOn] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [compasStatus, setCompasStatus] = useState<CompasStatus>("listening");
+  const [micLatencyMs, setMicLatencyMs] = useState(DEFAULT_MIC_LATENCY_MS);
+  const [compasStrictness, setCompasStrictness] = useState<CompasStrictness>("normal");
+  const micMonitorRef = useRef<MicCompasMonitor | null>(null);
+  const compasEvalRef = useRef(new CompasRollingEvaluator());
 
   // A-B Loop
   const [loopEnabled, setLoopEnabled] = useState<boolean>(false);
@@ -216,6 +231,76 @@ export function App() {
       return { ...section, index, beatStartIndex, beatEndIndex, downbeatIndex };
     });
   }, [beatMap, scaledBeats, sectionDownbeats]);
+
+
+  const compasLiveRef = useRef({
+    beats: [] as number[],
+    rate: 1,
+    playing: false,
+    latencyMs: DEFAULT_MIC_LATENCY_MS,
+    strictness: "normal" as CompasStrictness,
+  });
+  compasLiveRef.current = {
+    beats: scaledBeats.map((b) => b + fineOffsetSec),
+    rate: playbackRate,
+    playing: isPlaying,
+    latencyMs: micLatencyMs,
+    strictness: compasStrictness,
+  };
+
+  useEffect(() => {
+    if (!micOn) {
+      micMonitorRef.current?.stop();
+      micMonitorRef.current = null;
+      compasEvalRef.current.reset();
+      setCompasStatus("listening");
+      return;
+    }
+    const monitor = new MicCompasMonitor();
+    micMonitorRef.current = monitor;
+    let cancelled = false;
+    void monitor
+      .start(() => {
+        const live = compasLiveRef.current;
+        if (!live.playing) return;
+        const songTime = engineRef.current?.getCurrentTime() ?? 0;
+        const result = evaluateOnsetAgainstBeats(songTime, live.beats, live.rate, {
+          micLatencySec: live.latencyMs / 1000,
+          strictness: live.strictness,
+        });
+        if (!result) return;
+        compasEvalRef.current.addHit(performance.now(), result.inTime);
+        setCompasStatus(compasEvalRef.current.status(performance.now()));
+      })
+      .then(() => {
+        if (cancelled) monitor.stop();
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setMicError(err instanceof Error ? err.message : "No se ha podido usar el micrófono.");
+        setMicOn(false);
+      });
+    const timer = window.setInterval(() => {
+      if (!compasLiveRef.current.playing) {
+        setCompasStatus("listening");
+        return;
+      }
+      setCompasStatus(compasEvalRef.current.status(performance.now()));
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      monitor.stop();
+      if (micMonitorRef.current === monitor) micMonitorRef.current = null;
+    };
+  }, [micOn]);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      compasEvalRef.current.reset();
+      setCompasStatus("listening");
+    }
+  }, [isPlaying]);
 
   // Sync buffers to engine
   useEffect(() => {
@@ -831,6 +916,53 @@ export function App() {
               panel="stage"
             />
           }
+          compasCheck={
+            <div className="compas-check">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMicError(null);
+                    setMicOn((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1.5 min-h-10 px-3 rounded-full border text-sm font-semibold cursor-pointer ${
+                    micOn
+                      ? "border-[#f5c768] bg-[#e6a83a]/15 text-[#faf3e8]"
+                      : "border-[rgba(245,199,104,0.28)] text-[#f5c768]"
+                  }`}
+                  aria-pressed={micOn}
+                >
+                  🎙 {micOn ? "Dejar de escuchar" : "Escuchar mi guitarra"}
+                </button>
+                {micOn && (
+                  <span
+                    className={`compas-pill ${
+                      !isPlaying
+                        ? "compas-pill-idle"
+                        : compasStatus === "on"
+                          ? "compas-pill-on"
+                          : compasStatus === "off"
+                            ? "compas-pill-off"
+                            : "compas-pill-idle"
+                    }`}
+                  >
+                    <span className="compas-dot" />
+                    {!isPlaying
+                      ? "Dale a JUGAR para medir el compás"
+                      : compasStatus === "on"
+                        ? "A compás"
+                        : compasStatus === "off"
+                          ? "Fuera de compás"
+                          : "Escuchando tu guitarra…"}
+                  </span>
+                )}
+              </div>
+              {micOn && (
+                <p className="text-[11px] text-[#b8a596] mt-1.5">Usa auriculares para que el micro solo oiga tu guitarra.</p>
+              )}
+              {micError && <p className="text-[11px] text-[#ff8a8a] mt-1.5">{micError}</p>}
+            </div>
+          }
           speedControls={
             <div className="rounded-2xl border border-[rgba(245,199,104,0.14)] bg-black/20 p-3 space-y-3">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f5c768]">Velocidad y tono</p>
@@ -981,6 +1113,43 @@ export function App() {
                   onChange={(e) => setGuitarVolume(Number(e.target.value))}
                   className="w-full studio-slider"
                 />
+              </div>
+            </div>
+
+            <div className="pedal-card rounded-xl p-3.5 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-400">Escuchar mi guitarra</p>
+              <div>
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-zinc-300">Latencia del micro</span>
+                  <span className="font-mono text-amber-300">{micLatencyMs} ms</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={150}
+                  step={5}
+                  value={micLatencyMs}
+                  onChange={(e) => setMicLatencyMs(Number(e.target.value))}
+                  className="w-full studio-slider"
+                  aria-label="Latencia del micro"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-zinc-300">Exigencia</span>
+                <div className="inline-flex rounded-lg bg-zinc-900 border border-zinc-800 p-0.5 text-xs">
+                  {(["normal", "estricto"] as CompasStrictness[]).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setCompasStrictness(id)}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        compasStrictness === id ? "bg-amber-500 text-zinc-950" : "text-zinc-400"
+                      }`}
+                    >
+                      {id === "normal" ? "Normal" : "Estricto"}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 

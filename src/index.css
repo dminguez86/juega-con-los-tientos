@@ -132,3 +132,44 @@ input[type="range"].studio-slider::-moz-range-thumb {
   background: #faf3e8;
   border: 3px solid #e0243c;
 }
+
+.compas-check {
+  margin-top: -0.15rem;
+}
+.compas-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(245, 199, 104, 0.22);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #faf3e8;
+  background: rgba(0, 0, 0, 0.22);
+}
+.compas-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 9999px;
+  background: #d6d3d1;
+}
+.compas-pill-on {
+  border-color: rgba(52, 211, 153, 0.7);
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.28);
+  color: #d1fae5;
+}
+.compas-pill-on .compas-dot {
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+}
+.compas-pill-off {
+  border-color: rgba(248, 113, 113, 0.75);
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.3);
+  color: #fee2e2;
+}
+.compas-pill-off .compas-dot {
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+}
