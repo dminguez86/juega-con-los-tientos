@@ -3,7 +3,7 @@ import {
   CompasRollingEvaluator,
   DEFAULT_MIC_LATENCY_MS,
   MicCompasMonitor,
-  evaluateOnsetAgainstBeats,
+  phaseOfOnset,
   type CompasStatus,
   type CompasStrictness,
 } from "./audio/compasMonitor";
@@ -124,6 +124,7 @@ export function App() {
   const [micOn, setMicOn] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [compasStatus, setCompasStatus] = useState<CompasStatus>("listening");
+  const [micLevel, setMicLevel] = useState(0);
   const [micLatencyMs, setMicLatencyMs] = useState(DEFAULT_MIC_LATENCY_MS);
   const [compasStrictness, setCompasStrictness] = useState<CompasStrictness>("normal");
   const micMonitorRef = useRef<MicCompasMonitor | null>(null);
@@ -254,6 +255,7 @@ export function App() {
       micMonitorRef.current = null;
       compasEvalRef.current.reset();
       setCompasStatus("listening");
+      setMicLevel(0);
       return;
     }
     const monitor = new MicCompasMonitor();
@@ -264,13 +266,12 @@ export function App() {
         const live = compasLiveRef.current;
         if (!live.playing) return;
         const songTime = engineRef.current?.getCurrentTime() ?? 0;
-        const result = evaluateOnsetAgainstBeats(songTime, live.beats, live.rate, {
-          micLatencySec: live.latencyMs / 1000,
-          strictness: live.strictness,
-        });
-        if (!result) return;
-        compasEvalRef.current.addHit(performance.now(), result.inTime);
-        setCompasStatus(compasEvalRef.current.status(performance.now()));
+        const phase = phaseOfOnset(songTime, live.beats);
+        if (!phase) return;
+        compasEvalRef.current.addHit(performance.now(), phase.angle);
+        setCompasStatus(compasEvalRef.current.status(performance.now(), live.strictness));
+      }, (level) => {
+        if (!cancelled) setMicLevel(level);
       })
       .then(() => {
         if (cancelled) monitor.stop();
@@ -285,7 +286,7 @@ export function App() {
         setCompasStatus("listening");
         return;
       }
-      setCompasStatus(compasEvalRef.current.status(performance.now()));
+      setCompasStatus(compasEvalRef.current.status(performance.now(), compasLiveRef.current.strictness));
     }, 250);
     return () => {
       cancelled = true;
@@ -947,6 +948,9 @@ export function App() {
                     }`}
                   >
                     <span className="compas-dot" />
+                    <span className="compas-meter" aria-hidden="true">
+                      <span className="compas-meter-fill" style={{ width: `${Math.round(micLevel * 100)}%` }} />
+                    </span>
                     {!isPlaying
                       ? "Dale a JUGAR para medir el compás"
                       : compasStatus === "on"

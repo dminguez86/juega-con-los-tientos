@@ -173,3 +173,19 @@ input[type="range"].studio-slider::-moz-range-thumb {
   background: #ef4444;
   box-shadow: 0 0 8px #ef4444;
 }
+
+.compas-meter {
+  display: inline-block;
+  width: 2.1rem;
+  height: 0.28rem;
+  border-radius: 9999px;
+  background: rgba(250, 243, 232, 0.16);
+  overflow: hidden;
+}
+.compas-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 9999px;
+  background: #f5c768;
+  transition: width 80ms linear;
+}

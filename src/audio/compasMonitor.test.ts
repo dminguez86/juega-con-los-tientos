@@ -1,78 +1,77 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_TIENTOS_BEAT_MAP } from "./defaultTientosBeatMap";
-import {
-  CompasRollingEvaluator,
-  evaluateOnsetAgainstBeats,
-} from "./compasMonitor";
+import { CompasRollingEvaluator, phaseOfOnset } from "./compasMonitor";
 
 const beats = DEFAULT_TIENTOS_BEAT_MAP.beats;
 
-function feed(times: number[], rate = 1, latency = 0) {
+function judge(times: number[]) {
   const ev = new CompasRollingEvaluator();
+  let last = 0;
   times.forEach((t, i) => {
-    const result = evaluateOnsetAgainstBeats(t, beats, rate, { micLatencySec: latency });
-    if (result) ev.addHit(i * 600, result.inTime);
+    const phase = phaseOfOnset(t, beats);
+    last = i * 500;
+    if (phase) ev.addHit(last, phase.angle);
   });
-  return ev.status((times.length - 1) * 600);
+  return ev.status(last);
 }
 
-function tientosBeats(count: number): number[] {
-  return beats.filter((b) => b > 20 && b < 120).slice(0, count);
+function gridBetween(from: number, to: number, count: number): number[] {
+  return beats.filter((b) => b >= from && b < to).slice(0, count);
 }
 
 describe("Compás monitor", () => {
-  it("marks on-beat tientos hits as a compás", () => {
-    expect(feed(tientosBeats(5))).toBe("on");
+  it("marks on-beat tientos with no latency as a compás", () => {
+    expect(judge(gridBetween(20, 80, 6))).toBe("on");
   });
 
-  it("treats half-beat contratiempos as a compás", () => {
-    const grid = tientosBeats(6);
-    const halves = grid.slice(0, 5).map((b, i) => (b + grid[i + 1]) / 2);
-    expect(feed(halves)).toBe("on");
+  it("stays green when phone or Bluetooth latency delays every hit by 180 ms", () => {
+    const delayed = gridBetween(20, 80, 6).map((b) => b + 0.18);
+    expect(judge(delayed)).toBe("on");
   });
 
-  it("marks sustained off-beat hits as fuera de compás", () => {
-    const grid = tientosBeats(6);
-    // A quarter of the beat away from both the beat and the half-beat.
-    const off = grid.slice(0, 5).map((b, i) => b + (grid[i + 1] - b) * 0.25);
-    expect(feed(off)).toBe("off");
+  it("treats delayed contratiempos as a compás", () => {
+    const grid = gridBetween(20, 80, 7);
+    const halves = grid.slice(0, 6).map((b, i) => (b + grid[i + 1]) / 2 + 0.15);
+    expect(judge(halves)).toBe("on");
   });
 
-  it("stays listening when there are no recent hits", () => {
+  it("marks a steady wrong tempo as fuera de compás", () => {
+    const grid = gridBetween(20, 120, 8);
+    const start = grid[0];
+    const step = grid[1] - grid[0];
+    const fast = Array.from({ length: 6 }, (_, i) => start + (i * step) / 1.12);
+    const slow = Array.from({ length: 6 }, (_, i) => start + i * step * 1.12);
+    expect(judge(fast)).toBe("off");
+    expect(judge(slow)).toBe("off");
+  });
+
+  it("marks scattered hits as fuera de compás", () => {
+    const grid = gridBetween(20, 80, 7);
+    const scattered = grid.slice(0, 6).map((b, i) => b + (grid[i + 1] - b) * [0.22, 0.71, 0.38, 0.84, 0.12, 0.63][i]);
+    expect(judge(scattered)).toBe("off");
+  });
+
+  it("marks delayed tangos as a compás", () => {
+    const tangos = gridBetween(275.248, 300, 6).map((b) => b + 0.12);
+    expect(tangos.length).toBe(6);
+    expect(judge(tangos)).toBe("on");
+  });
+
+  it("returns to listening after silence and ignores the ending after 6:27", () => {
     const ev = new CompasRollingEvaluator();
-    expect(ev.status(0)).toBe("listening");
-    ev.addHit(0, false);
-    expect(ev.status(100)).toBe("listening");
-    ev.addHit(500, false);
-    ev.addHit(1000, false);
-    expect(ev.status(1200)).toBe("off");
-    expect(ev.status(1000 + 3600)).toBe("listening");
+    const grid = gridBetween(20, 80, 4);
+    grid.forEach((t, i) => {
+      const phase = phaseOfOnset(t, beats);
+      if (phase) ev.addHit(i * 600, phase.angle);
+    });
+    expect(ev.status(1800)).toBe("on");
+    expect(ev.status(1800 + 3600)).toBe("listening");
+    expect(phaseOfOnset(387, beats)).toBeNull();
+    expect(phaseOfOnset(390, beats)).toBeNull();
   });
 
-  it("marks tangos hits after 4:35 as a compás", () => {
-    const tangos = beats.filter((b) => b >= 275.248 && b < 300).slice(0, 5);
-    expect(tangos.length).toBe(5);
-    expect(feed(tangos)).toBe("on");
-  });
-
-  it("scales tolerance with playback speed and ignores hits after 6:27", () => {
-    const grid = tientosBeats(5);
-    const late = grid.map((b) => b + 0.06);
-    const onGrid = late.map((t) => evaluateOnsetAgainstBeats(t, beats, 1));
-    expect(onGrid.every((r) => r?.inTime)).toBe(true);
-    const slow = late.map((t) => evaluateOnsetAgainstBeats(t, beats, 0.75));
-    expect(slow.every((r) => r?.inTime)).toBe(true);
-
-    const ev = new CompasRollingEvaluator();
-    for (const t of grid) {
-      const shifted = t; // song time itself is unchanged by speed; wall clock is
-      const result = evaluateOnsetAgainstBeats(shifted, beats, 0.75);
-      if (result) ev.addHit(t * 1000, result.inTime);
-    }
-    expect(ev.status(grid[4] * 1000)).toBe("on");
-
-    expect(evaluateOnsetAgainstBeats(387, beats, 1)).toBeNull();
-    expect(evaluateOnsetAgainstBeats(390, beats, 0.75)).toBeNull();
-    expect(evaluateOnsetAgainstBeats(beats[0] - 0.6, beats, 1)).toBeNull();
+  it("does not depend on playback rate for a constant delay", () => {
+    const delayed = gridBetween(20, 80, 6).map((b) => b + 0.18 * 0.75);
+    expect(judge(delayed)).toBe("on");
   });
 });
