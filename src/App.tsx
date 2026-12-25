@@ -139,7 +139,7 @@ export function App() {
   const [beatMap, setBeatMap] = useState<BeatMap | null>(null);
   const [analyzingBeats, setAnalyzingBeats] = useState<boolean>(false);
   const [beatGridScale, setBeatGridScale] = useState<BeatGridScale>(1);
-  const [downbeatIndex, setDownbeatIndex] = useState<number>(0);
+  const [downbeatIndex, setDownbeatIndex] = useState<number>(1);
   const [fineOffsetSec, setFineOffsetSec] = useState<number>(0);
   const [metroBpm, setMetroBpm] = useState<number>(DEFAULT_TIENTOS_BPM);
   const [metroPhase, setMetroPhase] = useState<number>(0);
@@ -204,7 +204,7 @@ export function App() {
       if (cancelled) return;
       setBeatMap(map);
       setBeatGridScale(1);
-      setDownbeatIndex(0);
+      setDownbeatIndex(1);
       setFineOffsetSec(0);
       if (map.beats.length >= 2) {
         setMetroBpm(clampBpm(map.medianBpm));
@@ -833,7 +833,7 @@ export function App() {
               onModeChange={setMetroMode}
               onScaleChange={(sc) => {
                 setBeatGridScale(sc);
-                setDownbeatIndex(0);
+                setDownbeatIndex(1);
               }}
               onToggleSound={() => setMetroSound((v) => !v)}
               onTogglePreview={() => {
@@ -854,7 +854,7 @@ export function App() {
               }}
               onResetPhase={() => {
                 if (metroMode === "auto" && scaledBeats.length >= 2) {
-                  setDownbeatIndex(0);
+                  setDownbeatIndex(1);
                   setFineOffsetSec(0);
                 } else {
                   setMetroPhase(0);

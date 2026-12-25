@@ -228,3 +228,16 @@ describe("Beat 1 alignment at the start", () => {
     expect(getBeatStateFromMap(1.01, beats, minus, 0).beat).toBe(4);
   });
 });
+
+describe("Default −1 compás shift", () => {
+  it("default −1 shift makes the first detected beat 4 and the next beat 1", () => {
+    const beats = [4.437, 5.081, 5.724, 6.364, 6.999];
+    // ◀ −1 from downbeatIndex 0 sets downbeatIndex to 1
+    const afterMinusOne = ((0 - -1) % 4 + 4) % 4;
+    expect(afterMinusOne).toBe(1);
+    expect(getBeatStateFromMap(beats[0] + 0.01, beats, afterMinusOne, 0).beat).toBe(4);
+    expect(getBeatStateFromMap(beats[1] + 0.01, beats, afterMinusOne, 0).beat).toBe(1);
+    expect(getBeatStateFromMap(beats[2] + 0.01, beats, afterMinusOne, 0).beat).toBe(2);
+    expect(getBeatStateFromMap(0, beats, afterMinusOne, 0).beat).toBe(4);
+  });
+});
