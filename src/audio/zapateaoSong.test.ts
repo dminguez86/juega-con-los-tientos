@@ -6,6 +6,7 @@ import {
   ZAPATEAO_METRONOME_STOP_SEC,
   ZAPATEAO_PULSE_START_SEC,
 } from "./defaultZapateaoBeatMap";
+import { getBeatStateFromMap } from "./beatTracker";
 import {
   computeGainEnvelope,
   DEFAULT_AUTOMATION_CONFIG,
@@ -25,9 +26,16 @@ describe("Tientos stays the original default", () => {
   });
 });
 
-describe("Zapateao steady single pulse", () => {
-  it("is one beat per cycle at a constant tempo", () => {
-    expect(ZAPATEAO_BEATS_PER_BAR).toBe(1);
+describe("Zapateao steady 4-beat compás", () => {
+  it("is a 4-beat compás at a constant tempo, starting on beat 1", () => {
+    expect(ZAPATEAO_BEATS_PER_BAR).toBe(4);
+    expect(DEFAULT_ZAPATEAO_BEAT_MAP.sections?.[0]?.downbeatIndex).toBe(0);
+    const beatsNow = DEFAULT_ZAPATEAO_BEAT_MAP.beats;
+    const db = DEFAULT_ZAPATEAO_BEAT_MAP.sections![0].downbeatIndex;
+    const labels = [0, 1, 2, 3, 4].map(
+      (i) => getBeatStateFromMap(beatsNow[i] + 0.01, beatsNow, 0, 0, DEFAULT_ZAPATEAO_BEAT_MAP.sections, [db]).beat
+    );
+    expect(labels).toEqual([1, 2, 3, 4, 1]);
     const beats = DEFAULT_ZAPATEAO_BEAT_MAP.beats;
     expect(beats.length).toBe(172);
     expect(beats[0]).toBeCloseTo(ZAPATEAO_PULSE_START_SEC, 5);

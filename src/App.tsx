@@ -210,7 +210,8 @@ export function App() {
     );
     setBeatMap(map);
     setBeatGridScale(1);
-    setDownbeatIndex(1);
+    // Zapateao starts its 4-beat compás on beat 1 at the first grid beat (index 0)
+    setDownbeatIndex(songIdRef.current === "zapateao" ? 0 : 1);
     setSectionDownbeats(map.sections?.map((section) => section.downbeatIndex) ?? [1]);
     setFineOffsetSec(0);
     if (map.beats.length >= 2) {
@@ -370,7 +371,7 @@ export function App() {
       accent: metroAccent,
       timbre: metroTimbre,
       stopAtSec: songId === "zapateao" ? ZAPATEAO_METRONOME_STOP_SEC : METRONOME_STOP_SEC,
-      beatsPerBar: songId === "zapateao" ? 1 : 4,
+      beatsPerBar: 4,
     });
   }, [
     metroMode,
@@ -830,7 +831,7 @@ export function App() {
           onSeek={handleSeek}
           compas={
             <TientosCompas
-              beatsPerBar={songId === "zapateao" ? 1 : 4}
+              beatsPerBar={4}
               mode={metroMode}
               analyzingBeats={analyzingBeats}
               beatMap={beatMap}
@@ -854,7 +855,7 @@ export function App() {
               onModeChange={setMetroMode}
               onScaleChange={(sc) => {
                 setBeatGridScale(sc);
-                setDownbeatIndex(1);
+                setDownbeatIndex(songId === "zapateao" ? 0 : 1);
                 setSectionDownbeats([]);
               }}
               onToggleSound={() => setMetroSound((v) => !v)}
@@ -876,7 +877,7 @@ export function App() {
               }}
               onResetPhase={() => {
                 if (metroMode === "auto" && scaledBeats.length >= 2) {
-                  setDownbeatIndex(1);
+                  setDownbeatIndex(songId === "zapateao" ? 0 : 1);
                   setSectionDownbeats(
                     (beatMap?.sections ?? []).map((section, index) =>
                       index === 0 ? 1 : section.beatStartIndex
@@ -1081,7 +1082,7 @@ export function App() {
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#f5c768] pt-2">Ajuste fino del metrónomo</h3>
                 <TientosCompas
                   panel="advanced"
-                  beatsPerBar={songId === "zapateao" ? 1 : 4}
+                  beatsPerBar={4}
                   mode={metroMode}
                   analyzingBeats={analyzingBeats}
                   beatMap={beatMap}
@@ -1105,7 +1106,7 @@ export function App() {
                   onModeChange={setMetroMode}
                   onScaleChange={(sc) => {
                     setBeatGridScale(sc);
-                    setDownbeatIndex(1);
+                    setDownbeatIndex(songId === "zapateao" ? 0 : 1);
                     setSectionDownbeats([]);
                   }}
                   onToggleSound={() => setMetroSound((v) => !v)}
@@ -1127,7 +1128,7 @@ export function App() {
                   }}
                   onResetPhase={() => {
                     if (metroMode === "auto" && scaledBeats.length >= 2) {
-                      setDownbeatIndex(1);
+                      setDownbeatIndex(songId === "zapateao" ? 0 : 1);
                       setSectionDownbeats(
                         (beatMap?.sections ?? []).map((section, index) =>
                           index === 0 ? 1 : section.beatStartIndex

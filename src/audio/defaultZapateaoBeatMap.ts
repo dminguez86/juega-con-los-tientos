@@ -1,14 +1,14 @@
 import type { BeatMap } from "./beatTracker";
 
 /**
- * Steady single-pulse beat map for Zapateao, measured offline.
+ * Steady beat map for Zapateao, measured offline, counted in a 4-beat compás (1·2·3·4).
  * Constant tempo 97.5645 BPM (period 0.614978 s), phase 0.406455 s.
  * The opening falseta (0:00–0:24) is free and is not clicked.
- * The pulse starts on the beat at 24.390578 s, where the zapateado enters,
+ * The compás starts on beat 1 at 24.390578 s, where the zapateado enters,
  * and the last click is the closing beat at 129.551734 s.
  */
 export const ZAPATEAO_BPM = 97.5645;
-export const ZAPATEAO_BEATS_PER_BAR = 1;
+export const ZAPATEAO_BEATS_PER_BAR = 4;
 /** Clicks stop just after the last baked beat. */
 export const ZAPATEAO_METRONOME_STOP_SEC = 129.801734;
 export const ZAPATEAO_PULSE_START_SEC = 24.390578;
