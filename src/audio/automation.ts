@@ -406,6 +406,23 @@ export function computeGainEnvelope(
   return { samples, stepSec, duration, blocks, soloChallengeCount };
 }
 
+/**
+ * "Sin cortes": returns a copy of the envelope where the guitar stays at full gain (1.0)
+ * for the whole track. Every block is marked ON so the waveform shows no cut regions.
+ * The input envelope is not modified, so turning "Sin cortes" off restores the random cuts.
+ */
+export function makeContinuousEnvelope(envelope: GainEnvelope): GainEnvelope {
+  const samples = new Float32Array(envelope.samples.length);
+  samples.fill(1);
+  return {
+    samples,
+    stepSec: envelope.stepSec,
+    duration: envelope.duration,
+    blocks: envelope.blocks.map((blk) => ({ ...blk, effectiveState: "on" as const })),
+    soloChallengeCount: 0,
+  };
+}
+
 /** Linearly interpolates the gain envelope at an arbitrary timestamp in seconds. */
 export function sampleGainAtTime(envelope: GainEnvelope, timeSec: number): number {
   const { samples, stepSec } = envelope;

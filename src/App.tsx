@@ -23,6 +23,7 @@ import {
   DEFAULT_AUTOMATION_CONFIG,
   generateRandomSeed,
   getLiveGameStatus,
+  makeContinuousEnvelope,
   type AutomationConfig,
   type AutomationMode,
   type SilenceBehavior,
@@ -109,6 +110,8 @@ export function App() {
   const [surpriseMode, setSurpriseMode] = useState<boolean>(false);
   const [rerollOnLoop, setRerollOnLoop] = useState<boolean>(true);
   const [overrides, setOverrides] = useState<Record<string, "on" | "off">>({});
+  // "Sin cortes": guitar stays at 100% for the whole track (default OFF)
+  const [noCuts, setNoCuts] = useState<boolean>(false);
 
   // Playback & Mixer state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -182,11 +185,17 @@ export function App() {
     );
   }, [voiceRmsCache, guitarRmsCache, vadOptions, songId]);
 
-  // Gain automation envelope
-  const envelope = useMemo(() => {
+  // Gain automation envelope (random cuts)
+  const cutsEnvelope = useMemo(() => {
     if (!hasTracks || duration <= 0) return null;
     return computeGainEnvelope(vadResult.segments, duration, autoConfig, overrides);
   }, [hasTracks, duration, vadResult.segments, autoConfig, overrides]);
+
+  // Effective envelope: continuous guitar when "Sin cortes" is ON
+  const envelope = useMemo(() => {
+    if (!cutsEnvelope || !noCuts) return cutsEnvelope;
+    return makeContinuousEnvelope(cutsEnvelope);
+  }, [cutsEnvelope, noCuts]);
 
   // Automatically analyze beat map whenever Guitar track (or Original) loads
   const beatSourceBuffer = guitarTrack?.buffer ?? null;
@@ -282,6 +291,7 @@ export function App() {
 
   // New round generator
   const handleNewRound = useCallback(() => {
+    if (noCuts) return;
     setOverrides({});
     setAutoConfig((prev) => ({
       ...prev,
@@ -289,6 +299,10 @@ export function App() {
       seed: generateRandomSeed(),
     }));
     setRoundNumber((n) => n + 1);
+  }, [noCuts]);
+
+  const handleToggleNoCuts = useCallback(() => {
+    setNoCuts((v) => !v);
   }, []);
 
   // Engine callbacks
@@ -809,6 +823,8 @@ export function App() {
           liveGain={liveHud.gain}
           onTogglePlay={handleTogglePlay}
           onNewRound={handleNewRound}
+          noCuts={noCuts}
+          onToggleNoCuts={handleToggleNoCuts}
           currentTime={currentTime}
           duration={duration}
           onSeek={handleSeek}

@@ -1,5 +1,5 @@
 import React from "react";
-import { Play, Pause, Dices, Flame, Headphones, Guitar } from "lucide-react";
+import { Play, Pause, Dices, Flame, Headphones, Guitar, Infinity as InfinityIcon } from "lucide-react";
 import { type LiveGuitarStatus } from "../audio/automation";
 
 interface GameHudProps {
@@ -12,6 +12,9 @@ interface GameHudProps {
   onSeek: (time: number) => void;
   onTogglePlay: () => void;
   onNewRound: () => void;
+  /** "Sin cortes": guitar plays continuously at 100% */
+  noCuts?: boolean;
+  onToggleNoCuts?: () => void;
   compas?: React.ReactNode;
   speedControls?: React.ReactNode;
   /** Defaults keep the Tientos HUD exactly as it was. */
@@ -32,6 +35,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   liveGain,
   onTogglePlay,
   onNewRound,
+  noCuts = false,
+  onToggleNoCuts,
   currentTime,
   duration,
   onSeek,
@@ -89,7 +94,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             };
 
 
-  const stage = zapateao
+  const stageCuts = zapateao
     ? {
         ...stageTientos,
         subtitle: !hasTracks
@@ -103,6 +108,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                 : "Guitarra y zapateado juntos. Atento al siguiente corte.",
       }
     : stageTientos;
+
+  const stage =
+    noCuts && hasTracks
+      ? {
+          title: "GUITARRA CONTINUA",
+          subtitle: isPlaying
+            ? "Sin cortes: la guitarra suena al 100 % de principio a fin."
+            : "Pulsa Empezar. Sin cortes: la guitarra sonará al 100 % de principio a fin.",
+          glow: "shadow-[0_0_36px_rgba(230,168,58,0.28)]",
+          icon: <Guitar className="w-7 h-7 text-[#f5c768]" />,
+        }
+      : stageCuts;
 
   const gainPct = Math.round(liveGain * 100);
   const timeline = duration > 1 ? duration : 396.68;
@@ -188,24 +205,40 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        <div className="flex items-stretch gap-2">
+        <div className="flex flex-wrap items-stretch gap-2">
           <button
             type="button"
             disabled={!hasTracks}
             onClick={onTogglePlay}
-            className="flex-[1.6] inline-flex items-center justify-center gap-2 min-h-14 px-6 rounded-full font-extrabold text-base tracking-wide bg-[#e0243c] hover:bg-[#ff3b52] text-[#faf3e8] shadow-[0_10px_28px_rgba(224,36,60,0.38)] transition cursor-pointer disabled:opacity-40"
+            className="flex-[1.6] basis-full sm:basis-0 inline-flex items-center justify-center gap-2 min-h-14 px-6 rounded-full font-extrabold text-base tracking-wide bg-[#e0243c] hover:bg-[#ff3b52] text-[#faf3e8] shadow-[0_10px_28px_rgba(224,36,60,0.38)] transition cursor-pointer disabled:opacity-40"
           >
             {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current" />}
             {isPlaying ? "PAUSA" : "Empezar"}
           </button>
           <button
             type="button"
-            disabled={!hasTracks}
+            disabled={!hasTracks || noCuts}
             onClick={onNewRound}
-            className="flex-1 inline-flex items-center justify-center gap-2 min-h-14 px-3 rounded-full font-bold text-sm bg-transparent border border-[rgba(245,199,104,0.28)] text-[#f5c768] hover:bg-[#e6a83a]/10 transition cursor-pointer disabled:opacity-40"
+            title={noCuts ? "Desactiva «Sin cortes» para generar nuevos cortes" : "Generar otros cortes aleatorios de la guitarra"}
+            className="flex-1 basis-[8.5rem] sm:basis-0 inline-flex items-center justify-center gap-2 min-h-14 px-3 rounded-full font-bold text-sm bg-transparent border border-[rgba(245,199,104,0.28)] text-[#f5c768] hover:bg-[#e6a83a]/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent"
           >
             <Dices className="w-4 h-4" />
             Nuevos cortes
+          </button>
+          <button
+            type="button"
+            disabled={!hasTracks}
+            onClick={onToggleNoCuts}
+            aria-pressed={noCuts}
+            title={noCuts ? "Volver a los cortes aleatorios de la guitarra" : "Escuchar la guitarra continua, sin cortes"}
+            className={`flex-1 basis-[8.5rem] sm:basis-0 inline-flex items-center justify-center gap-2 min-h-14 px-3 rounded-full font-bold text-sm border transition cursor-pointer disabled:opacity-40 ${
+              noCuts
+                ? "bg-amber-500/25 border-amber-400 text-amber-100 shadow-[0_0_18px_rgba(230,168,58,0.35)]"
+                : "bg-transparent border-[rgba(245,199,104,0.28)] text-[#f5c768] hover:bg-[#e6a83a]/10"
+            }`}
+          >
+            <InfinityIcon className="w-4 h-4" />
+            Sin cortes
           </button>
         </div>
 
