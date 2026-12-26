@@ -64,7 +64,6 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
   playbackRate,
   soundEnabled,
   previewEnabled,
-  volume,
   accent,
   timbre,
   phaseOffsetSec,
@@ -82,7 +81,6 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
   onShiftBeat,
   onNudgePhase,
   onResetPhase,
-  onVolumeChange,
   onAccentChange,
   onTimbreChange,
   panel = "stage",
@@ -556,18 +554,6 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
           Reiniciar 1
         </button>
 
-        <label className="inline-flex items-center gap-1.5 text-zinc-300 ml-auto">
-          Volumen
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            onChange={(e) => onVolumeChange(Number(e.target.value))}
-            className="studio-slider w-24"
-          />
-        </label>
       </div>
 
       {/* Accent & Timbre */}

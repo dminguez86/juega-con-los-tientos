@@ -4,7 +4,6 @@ import {
   Sliders,
   ChevronDown,
   ChevronUp,
-  Download,
   Volume2,
   VolumeX,
   Repeat,
@@ -30,7 +29,6 @@ import {
   type TimelineBlock,
 } from "./audio/automation";
 import { DualTrackMixerEngine } from "./audio/mixerEngine";
-import { renderMixToWavBytes, triggerWavDownload } from "./audio/wavExport";
 import { DualWaveform } from "./components/DualWaveform";
 import { GameHud } from "./components/GameHud";
 import { TientosCompas } from "./components/TientosCompas";
@@ -106,7 +104,6 @@ export function App() {
     ...DEFAULT_AUTOMATION_CONFIG,
     seed: generateRandomSeed(),
   }));
-  const [roundNumber, setRoundNumber] = useState<number>(1);
   const [surpriseMode, setSurpriseMode] = useState<boolean>(false);
   const [rerollOnLoop, setRerollOnLoop] = useState<boolean>(true);
   const [overrides, setOverrides] = useState<Record<string, "on" | "off">>({});
@@ -129,10 +126,8 @@ export function App() {
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
 
-  // Collapsible settings & WAV export
+  // Collapsible settings
   const [showSettings, setShowSettings] = useState<boolean>(false);
-  const [exportGuitarOnly, setExportGuitarOnly] = useState<boolean>(false);
-  const [exportProgress, setExportProgress] = useState<number | null>(null);
 
   // Tientos claqueta (1 · 2 · 3 · 4) — Auto beat tracker + Fixed BPM fallback
   const claquetaRef = useRef<TientosClaqueta | null>(null);
@@ -299,7 +294,6 @@ export function App() {
       mode: prev.mode === "overlap_interval" ? "overlap_interval" : prev.mode,
       seed: generateRandomSeed(),
     }));
-    setRoundNumber((n) => n + 1);
   }, [noCuts]);
 
   const handleToggleNoCuts = useCallback(() => {
@@ -459,7 +453,6 @@ export function App() {
       });
       setOverrides({});
       setAutoConfig((prev) => ({ ...prev, seed: generateRandomSeed() }));
-      setRoundNumber(1);
       setMetroPreview(false);
     } catch (err) {
       if (gen !== defaultLoadGen.current) return;
@@ -699,34 +692,6 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleTogglePlay, handleNewRound, hasTracks, currentTime, loopA, loopB, handleTapTempo, handleFixOne]);
 
-  // Export WAV
-  const handleExportWav = async () => {
-    if (!voiceTrack || !guitarTrack || !envelope || exportProgress !== null) return;
-    setExportProgress(1);
-    try {
-      const useLoop = loopEnabled && loopA !== null && loopB !== null && loopB > loopA + 0.1;
-      const bytes = await renderMixToWavBytes({
-        voice: voiceTrack.buffer,
-        guitar: guitarTrack.buffer,
-        envelope,
-        voiceVolume: voiceMuted ? 0 : voiceVolume,
-        guitarVolume: guitarMuted ? 0 : guitarVolume,
-        guitarOffsetMs,
-        playbackRate,
-        pitchSemitones,
-        guitarOnly: exportGuitarOnly,
-        startSec: useLoop ? loopA! : 0,
-        endSec: useLoop ? loopB! : duration,
-        onProgress: (pct) => setExportProgress(pct),
-      });
-      const suffix = exportGuitarOnly ? "solo-guitarra" : "mezcla";
-      const tag = useLoop ? "_bucle" : "";
-      triggerWavDownload(bytes, `juega-con-los-tientos_partida${roundNumber}_${suffix}${tag}.wav`);
-    } finally {
-      setTimeout(() => setExportProgress(null), 500);
-    }
-  };
-
   return (
     <div className="tablao-shell pb-14">
       {/* Studio Stage Header */}
@@ -894,6 +859,114 @@ export function App() {
               panel="stage"
             />
           }
+          volumeControls={(
+          <>
+          {/* Volume row: Voz/Zapateado, Guitarra, Metrónomo */}
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-3" aria-label="Volúmenes">
+            {/* Voice / Zapateado Volume */}
+            <div className="pedal-card rounded-xl p-3.5 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setVoiceMuted((m) => !m)}
+                aria-pressed={voiceMuted}
+                className={`p-2 rounded-lg border transition cursor-pointer ${
+                  voiceMuted
+                    ? "bg-red-500/20 border-red-500/50 text-red-300"
+                    : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                }`}
+                title={songId === "zapateao" ? "Silenciar / activar zapateado" : "Silenciar / activar voz"}
+                aria-label={songId === "zapateao" ? "Silenciar / activar zapateado" : "Silenciar / activar voz"}
+              >
+                {voiceMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <div className="flex-1 min-w-0">
+                <div className="flex justify-between text-xs font-semibold mb-1">
+                  <span className="text-emerald-300">{songId === "zapateao" ? "Zapateado (siempre)" : "Voz (siempre)"}</span>
+                  <span className="font-mono text-zinc-400">{Math.round(voiceVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.5}
+                  step={0.05}
+                  value={voiceVolume}
+                  onChange={(e) => setVoiceVolume(Number(e.target.value))}
+                  className="w-full studio-slider emerald-slider"
+                  aria-label={songId === "zapateao" ? "Volumen del zapateado" : "Volumen de la voz"}
+                />
+              </div>
+            </div>
+
+            {/* Guitar Volume */}
+            <div className="pedal-card rounded-xl p-3.5 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setGuitarMuted((m) => !m)}
+                aria-pressed={guitarMuted}
+                className={`p-2 rounded-lg border transition cursor-pointer ${
+                  guitarMuted
+                    ? "bg-red-500/20 border-red-500/50 text-red-300"
+                    : "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                }`}
+                title="Silenciar / activar guitarra"
+                aria-label="Silenciar / activar guitarra"
+              >
+                {guitarMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <div className="flex-1 min-w-0">
+                <div className="flex justify-between text-xs font-semibold mb-1">
+                  <span className="text-amber-300">Guitarra (guía)</span>
+                  <span className="font-mono text-zinc-400">{Math.round(guitarVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.5}
+                  step={0.05}
+                  value={guitarVolume}
+                  onChange={(e) => setGuitarVolume(Number(e.target.value))}
+                  className="w-full studio-slider"
+                  aria-label="Volumen de la guitarra"
+                />
+              </div>
+            </div>
+
+            {/* Metronome Volume */}
+            <div className="pedal-card rounded-xl p-3.5 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMetroSound((v) => !v)}
+                aria-pressed={!metroSound}
+                className={`p-2 rounded-lg border transition cursor-pointer ${
+                  !metroSound
+                    ? "bg-red-500/20 border-red-500/50 text-red-300"
+                    : "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                }`}
+                title={metroSound ? "Silenciar metrónomo" : "Activar metrónomo"}
+                aria-label={metroSound ? "Silenciar metrónomo" : "Activar metrónomo"}
+              >
+                {!metroSound ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <div className="flex-1 min-w-0">
+                <div className="flex justify-between text-xs font-semibold mb-1">
+                  <span className="text-[#f5c768]">Metrónomo</span>
+                  <span className="font-mono text-zinc-400">{Math.round(metroVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={metroVolume}
+                  onChange={(e) => setMetroVolume(Number(e.target.value))}
+                  className="w-full studio-slider"
+                  aria-label="Volumen del metrónomo"
+                />
+              </div>
+            </div>
+          </section>
+          </>
+          )}
           speedControls={
             <div className="rounded-2xl border border-[rgba(245,199,104,0.14)] bg-black/20 p-3 space-y-3">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f5c768]">Velocidad y tono</p>
@@ -936,7 +1009,7 @@ export function App() {
               <Sliders className="w-4 h-4 text-amber-400" />
               <span className="font-bold text-sm text-white">Ajustes avanzados</span>
               <span className="hidden sm:inline text-xs text-zinc-500">
-                Mapa, velocidad, claqueta y exportación
+                Mapa, claqueta y reglas de entrada y salida
               </span>
             </div>
             {showSettings ? (
@@ -982,101 +1055,6 @@ export function App() {
           />
         )}
 
-        {/* Quick Mixer + Export Bar (always handy when tracks loaded) */}
-        {hasTracks && (
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {/* Voice Volume */}
-            <div className="pedal-card rounded-xl p-3.5 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setVoiceMuted((m) => !m)}
-                className={`p-2 rounded-lg border transition cursor-pointer ${
-                  voiceMuted
-                    ? "bg-red-500/20 border-red-500/50 text-red-300"
-                    : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                }`}
-                title="Silenciar / activar voz"
-              >
-                {voiceMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <div className="flex-1 min-w-0">
-                <div className="flex justify-between text-xs font-semibold mb-1">
-                  <span className="text-emerald-300">Voz (siempre)</span>
-                  <span className="font-mono text-zinc-400">{Math.round(voiceVolume * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1.5}
-                  step={0.05}
-                  value={voiceVolume}
-                  onChange={(e) => setVoiceVolume(Number(e.target.value))}
-                  className="w-full studio-slider emerald-slider"
-                />
-              </div>
-            </div>
-
-            {/* Guitar Volume */}
-            <div className="pedal-card rounded-xl p-3.5 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setGuitarMuted((m) => !m)}
-                className={`p-2 rounded-lg border transition cursor-pointer ${
-                  guitarMuted
-                    ? "bg-red-500/20 border-red-500/50 text-red-300"
-                    : "bg-amber-500/15 border-amber-500/40 text-amber-300"
-                }`}
-                title="Silenciar / activar guitarra"
-              >
-                {guitarMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <div className="flex-1 min-w-0">
-                <div className="flex justify-between text-xs font-semibold mb-1">
-                  <span className="text-amber-300">Guitarra (guía)</span>
-                  <span className="font-mono text-zinc-400">{Math.round(guitarVolume * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1.5}
-                  step={0.05}
-                  value={guitarVolume}
-                  onChange={(e) => setGuitarVolume(Number(e.target.value))}
-                  className="w-full studio-slider"
-                />
-              </div>
-            </div>
-
-            {/* Export WAV Card */}
-            <div className="pedal-card rounded-xl p-3.5 flex flex-col justify-between gap-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-zinc-200">Exportar audio (WAV)</span>
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={exportGuitarOnly}
-                    onChange={(e) => setExportGuitarOnly(e.target.checked)}
-                    className="accent-amber-500"
-                  />
-                  Solo guitarra
-                </label>
-              </div>
-              <button
-                type="button"
-                disabled={exportProgress !== null}
-                onClick={handleExportWav}
-                className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-100 transition cursor-pointer disabled:opacity-60"
-              >
-                <Download className="w-3.5 h-3.5 text-amber-400" />
-                {exportProgress !== null
-                  ? `Renderizando WAV... ${exportProgress}%`
-                  : loopEnabled && loopA !== null && loopB !== null
-                    ? "Descargar bucle A-B (.wav)"
-                    : "Descargar WAV completo"}
-              </button>
-            </div>
-          </section>
-        )}
 
 
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#f5c768] pt-2">Ajuste fino del metrónomo</h3>

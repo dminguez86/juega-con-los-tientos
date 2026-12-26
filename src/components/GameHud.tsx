@@ -17,6 +17,8 @@ interface GameHudProps {
   onToggleNoCuts?: () => void;
   compas?: React.ReactNode;
   speedControls?: React.ReactNode;
+  /** Volume cards (Voz/Zapateado, Guitarra, Metrónomo), shown right below the Empezar bar. */
+  volumeControls?: React.ReactNode;
   /** Defaults keep the Tientos HUD exactly as it was. */
   song?: "tientos" | "zapateao";
 }
@@ -42,6 +44,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onSeek,
   compas,
   speedControls,
+  volumeControls,
   song = "tientos",
 }) => {
   const isSolo = hasTracks && (liveStatus === "solo" || liveStatus === "fading-out");
@@ -241,6 +244,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             Sin cortes
           </button>
         </div>
+
+        {volumeControls}
 
         {speedControls}
 
