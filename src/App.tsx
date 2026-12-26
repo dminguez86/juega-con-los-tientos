@@ -805,12 +805,8 @@ export function App() {
           song={songId}
           hasTracks={hasTracks}
           isPlaying={isPlaying}
-          roundNumber={roundNumber}
           liveStatus={liveHud.status}
           liveGain={liveHud.gain}
-          completedSoloChallenges={liveHud.completedSoloChallenges}
-          totalSoloChallenges={envelope?.soloChallengeCount ?? 0}
-          soloSecondsSoFar={liveHud.soloSecondsSoFar}
           onTogglePlay={handleTogglePlay}
           onNewRound={handleNewRound}
           currentTime={currentTime}
@@ -1037,7 +1033,7 @@ export function App() {
             {/* Export WAV Card */}
             <div className="pedal-card rounded-xl p-3.5 flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-zinc-200">Exportar partida (WAV)</span>
+                <span className="font-semibold text-zinc-200">Exportar audio (WAV)</span>
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1141,7 +1137,7 @@ export function App() {
                 <div className="grid grid-cols-2 gap-2">
                   {(
                     [
-                      ["overlap_interval", "Juego / Cada 12 s (solo voz)"],
+                      ["overlap_interval", "Cada 12 s (solo voz)"],
                       ["alternate_phrases", "Alternar por frases"],
                       ["duck_on_voice", "Quitar al cantar"],
                       ["only_with_voice", "Solo cuando canta"],
@@ -1178,7 +1174,7 @@ export function App() {
                             autoConfig.randomized ? "bg-amber-500 text-zinc-950" : "text-zinc-400"
                           }`}
                         >
-                          Aleatorio (Juego)
+                          Aleatorio
                         </button>
                         <button
                           type="button"
@@ -1530,8 +1526,8 @@ export function App() {
 
         {/* Keyboard shortcuts hint */}
         <footer className="text-center text-[11px] text-zinc-500 pt-1">
-          Atajos: <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">Espacio</kbd> Jugar/Pausa ·{" "}
-          <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">N</kbd> Nueva partida ·{" "}
+          Atajos: <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">Espacio</kbd> Empezar/Pausa ·{" "}
+          <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">N</kbd> Nuevos cortes ·{" "}
           <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">S</kbd> Modo sorpresa ·{" "}
           <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">A</kbd>/
           <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">B</kbd>/

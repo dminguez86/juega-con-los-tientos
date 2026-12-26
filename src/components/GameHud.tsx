@@ -5,12 +5,8 @@ import { type LiveGuitarStatus } from "../audio/automation";
 interface GameHudProps {
   hasTracks: boolean;
   isPlaying: boolean;
-  roundNumber: number;
   liveStatus: LiveGuitarStatus;
   liveGain: number;
-  completedSoloChallenges: number;
-  totalSoloChallenges: number;
-  soloSecondsSoFar: number;
   currentTime: number;
   duration: number;
   onSeek: (time: number) => void;
@@ -32,12 +28,8 @@ function formatClock(sec: number): string {
 export const GameHud: React.FC<GameHudProps> = ({
   hasTracks,
   isPlaying,
-  roundNumber,
   liveStatus,
   liveGain,
-  completedSoloChallenges,
-  totalSoloChallenges,
-  soloSecondsSoFar,
   onTogglePlay,
   onNewRound,
   currentTime,
@@ -71,7 +63,7 @@ export const GameHud: React.FC<GameHudProps> = ({
     : !isPlaying
       ? {
           title: "LISTO PARA TOCAR",
-          subtitle: "Pulsa Jugar. Cuando la guitarra se vaya, tocas tú.",
+          subtitle: "Pulsa Empezar. Cuando la guitarra se vaya, tocas tú.",
           glow: "shadow-[0_0_0_1px_rgba(245,199,104,0.16)]",
           icon: <Guitar className="w-7 h-7 text-[#f5c768]" />,
         }
@@ -103,7 +95,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         subtitle: !hasTracks
           ? "El zapateado sigue. La guitarra entra y sale al azar."
           : !isPlaying
-            ? "Pulsa Jugar. Cuando la guitarra se vaya, tocas tú."
+            ? "Pulsa Empezar. Cuando la guitarra se vaya, tocas tú."
             : isSolo
               ? "El zapateado sigue. Mantén el pulso."
               : isInstrumental
@@ -213,28 +205,12 @@ export const GameHud: React.FC<GameHudProps> = ({
             className="flex-1 inline-flex items-center justify-center gap-2 min-h-14 px-3 rounded-full font-bold text-sm bg-transparent border border-[rgba(245,199,104,0.28)] text-[#f5c768] hover:bg-[#e6a83a]/10 transition cursor-pointer disabled:opacity-40"
           >
             <Dices className="w-4 h-4" />
-            Nueva partida
+            Nuevos cortes
           </button>
         </div>
 
         {speedControls}
 
-        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[rgba(245,199,104,0.12)] bg-black/20 px-2 py-2.5 text-center">
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-[#b8a596]">Partida</p>
-            <p className="font-mono text-sm font-bold text-[#faf3e8]">#{roundNumber}</p>
-          </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-[#b8a596]">Retos superados</p>
-            <p className="font-mono text-sm font-bold text-[#faf3e8]">
-              {completedSoloChallenges} / {totalSoloChallenges}
-            </p>
-          </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-[#b8a596]">Tiempo solo</p>
-            <p className="font-mono text-sm font-bold text-[#faf3e8]">{formatClock(soloSecondsSoFar)}</p>
-          </div>
-        </div>
       </div>
     </section>
   );
