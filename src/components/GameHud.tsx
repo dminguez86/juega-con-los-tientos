@@ -1,6 +1,6 @@
 import React from "react";
 import { Play, Pause, Dices, Flame, Headphones, Guitar } from "lucide-react";
-import { type DifficultyPresetId, type LiveGuitarStatus } from "../audio/automation";
+import { type LiveGuitarStatus } from "../audio/automation";
 
 interface GameHudProps {
   hasTracks: boolean;
@@ -11,13 +11,11 @@ interface GameHudProps {
   completedSoloChallenges: number;
   totalSoloChallenges: number;
   soloSecondsSoFar: number;
-  activePreset: DifficultyPresetId | null;
   currentTime: number;
   duration: number;
   onSeek: (time: number) => void;
   onTogglePlay: () => void;
   onNewRound: () => void;
-  onSelectPreset: (id: DifficultyPresetId) => void;
   compas?: React.ReactNode;
   speedControls?: React.ReactNode;
   /** Defaults keep the Tientos HUD exactly as it was. */
@@ -31,12 +29,6 @@ function formatClock(sec: number): string {
   return `${m}:${rem.toString().padStart(2, "0")}`;
 }
 
-const DIFFICULTY_COPY: Record<DifficultyPresetId, { name: string; hint: string }> = {
-  facil: { name: "Suave", hint: "Retos cortos, más guía" },
-  normal: { name: "Compás", hint: "Equilibrado, ~12 s" },
-  pro: { name: "Tablao", hint: "Sorpresa, sin ver el mapa" },
-};
-
 export const GameHud: React.FC<GameHudProps> = ({
   hasTracks,
   isPlaying,
@@ -46,10 +38,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   completedSoloChallenges,
   totalSoloChallenges,
   soloSecondsSoFar,
-  activePreset,
   onTogglePlay,
   onNewRound,
-  onSelectPreset,
   currentTime,
   duration,
   onSeek,
@@ -214,7 +204,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             className="flex-[1.6] inline-flex items-center justify-center gap-2 min-h-14 px-6 rounded-full font-extrabold text-base tracking-wide bg-[#e0243c] hover:bg-[#ff3b52] text-[#faf3e8] shadow-[0_10px_28px_rgba(224,36,60,0.38)] transition cursor-pointer disabled:opacity-40"
           >
             {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current" />}
-            {isPlaying ? "PAUSA" : "JUGAR"}
+            {isPlaying ? "PAUSA" : "Empezar"}
           </button>
           <button
             type="button"
@@ -225,28 +215,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             <Dices className="w-4 h-4" />
             Nueva partida
           </button>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          {(["facil", "normal", "pro"] as DifficultyPresetId[]).map((id) => {
-            const copy = DIFFICULTY_COPY[id];
-            const isActive = activePreset === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onSelectPreset(id)}
-                className={`text-left rounded-2xl px-2.5 sm:px-3.5 py-2.5 border transition cursor-pointer ${
-                  isActive
-                    ? "bg-[#e6a83a]/15 border-[#e6a83a]/70 text-[#faf3e8]"
-                    : "bg-black/20 border-[rgba(245,199,104,0.12)] text-[#b8a596]"
-                }`}
-              >
-                <span className="block font-bold text-sm text-[#faf3e8]">{copy.name}</span>
-                <span className="block text-[10px] sm:text-[11px] mt-0.5 leading-snug">{copy.hint}</span>
-              </button>
-            );
-          })}
         </div>
 
         {speedControls}

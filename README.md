@@ -1,4 +1,4 @@
-# Juega con los tientos
+# Estudio a compás
 
 Aplicación web 100 % en local para practicar guitarra sobre pistas separadas de **Cante (Voz)** y **Toque (Guitarra)**.
 

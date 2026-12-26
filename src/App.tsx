@@ -21,12 +21,10 @@ import {
 import {
   computeGainEnvelope,
   DEFAULT_AUTOMATION_CONFIG,
-  DIFFICULTY_PRESETS,
   generateRandomSeed,
   getLiveGameStatus,
   type AutomationConfig,
   type AutomationMode,
-  type DifficultyPresetId,
   type SilenceBehavior,
   type TimelineBlock,
 } from "./audio/automation";
@@ -107,7 +105,6 @@ export function App() {
     ...DEFAULT_AUTOMATION_CONFIG,
     seed: generateRandomSeed(),
   }));
-  const [activePreset, setActivePreset] = useState<DifficultyPresetId | null>("normal");
   const [roundNumber, setRoundNumber] = useState<number>(1);
   const [surpriseMode, setSurpriseMode] = useState<boolean>(false);
   const [rerollOnLoop, setRerollOnLoop] = useState<boolean>(true);
@@ -487,27 +484,6 @@ export function App() {
     setCurrentTime(t);
   }, []);
 
-  const handleSelectPreset = (id: DifficultyPresetId) => {
-    const preset = DIFFICULTY_PRESETS[id];
-    setActivePreset(id);
-    setSurpriseMode(preset.surpriseMode);
-    setOverrides({});
-    setAutoConfig((prev) => ({
-      ...prev,
-      mode: "overlap_interval",
-      randomized: true,
-      independentIntervals: false,
-      intervalSec: preset.intervalSec,
-      intervalOffSec: preset.intervalSec,
-      fluctuationSec: preset.fluctuationSec,
-      fadeInMs: preset.fadeInMs,
-      fadeOutMs: preset.fadeOutMs,
-      floorGain: preset.floorGain,
-      seed: generateRandomSeed(),
-    }));
-    setRoundNumber((n) => n + 1);
-  };
-
   const handleToggleBlockOverride = (blk: TimelineBlock) => {
     setOverrides((prev) => {
       const next = { ...prev };
@@ -747,7 +723,7 @@ export function App() {
             </div>
             <div>
               <h1 className="font-display title-shimmer text-2xl sm:text-3xl leading-tight">
-                Juega con los tientos
+                Estudio a compás
               </h1>
               <p className="text-[12px] sm:text-sm text-[#b8a596] mt-0.5">
                 {songId === "zapateao"
@@ -835,10 +811,8 @@ export function App() {
           completedSoloChallenges={liveHud.completedSoloChallenges}
           totalSoloChallenges={envelope?.soloChallengeCount ?? 0}
           soloSecondsSoFar={liveHud.soloSecondsSoFar}
-          activePreset={activePreset}
           onTogglePlay={handleTogglePlay}
           onNewRound={handleNewRound}
-          onSelectPreset={handleSelectPreset}
           currentTime={currentTime}
           duration={duration}
           onSeek={handleSeek}
@@ -1177,7 +1151,6 @@ export function App() {
                       key={modeId}
                       type="button"
                       onClick={() => {
-                        setActivePreset(null);
                         setAutoConfig((p) => ({ ...p, mode: modeId }));
                       }}
                       className={`px-3 py-2 rounded-lg text-xs font-semibold border text-left transition cursor-pointer ${
@@ -1199,7 +1172,6 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            setActivePreset(null);
                             setAutoConfig((p) => ({ ...p, randomized: true }));
                           }}
                           className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
@@ -1211,7 +1183,6 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            setActivePreset(null);
                             setAutoConfig((p) => ({ ...p, randomized: false }));
                           }}
                           className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
@@ -1235,7 +1206,6 @@ export function App() {
                         step={1}
                         value={autoConfig.intervalSec}
                         onChange={(e) => {
-                          setActivePreset(null);
                           const v = Number(e.target.value);
                           setAutoConfig((p) => ({
                             ...p,
@@ -1263,7 +1233,6 @@ export function App() {
                           step={1}
                           value={autoConfig.fluctuationSec}
                           onChange={(e) => {
-                            setActivePreset(null);
                             setAutoConfig((p) => ({ ...p, fluctuationSec: Number(e.target.value) }));
                           }}
                           className="w-full studio-slider"
@@ -1360,7 +1329,6 @@ export function App() {
                       step={50}
                       value={autoConfig.fadeInMs}
                       onChange={(e) => {
-                        setActivePreset(null);
                         setAutoConfig((p) => ({ ...p, fadeInMs: Number(e.target.value) }));
                       }}
                       className="w-full studio-slider"
@@ -1378,7 +1346,6 @@ export function App() {
                       step={50}
                       value={autoConfig.fadeOutMs}
                       onChange={(e) => {
-                        setActivePreset(null);
                         setAutoConfig((p) => ({ ...p, fadeOutMs: Number(e.target.value) }));
                       }}
                       className="w-full studio-slider"
@@ -1398,7 +1365,6 @@ export function App() {
                       step={0.05}
                       value={autoConfig.floorGain}
                       onChange={(e) => {
-                        setActivePreset(null);
                         setAutoConfig((p) => ({ ...p, floorGain: Number(e.target.value) }));
                       }}
                       className="w-full studio-slider"
