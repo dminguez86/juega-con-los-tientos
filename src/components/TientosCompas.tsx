@@ -123,7 +123,7 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
           {beatState.idle && (
             <p className="text-center text-xs font-semibold tracking-wide text-[#b8a596]">Claqueta apagada</p>
           )}
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Sonido de la claqueta">
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Sonido de la claqueta">
             <button
               type="button"
               onClick={() => {
@@ -137,20 +137,6 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
               }`}
             >
               Claqueta
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onTimbreChange("palmas");
-                if (!soundEnabled) onToggleSound();
-              }}
-              className={`min-h-11 rounded-full text-sm font-bold border cursor-pointer ${
-                !silent && timbre === "palmas"
-                  ? "bg-[#e6a83a] text-[#1a0d0a] border-[#f5c768]"
-                  : "bg-black/20 text-[#faf3e8] border-[rgba(245,199,104,0.18)]"
-              }`}
-            >
-              Palmas
             </button>
             <button
               type="button"
@@ -196,7 +182,7 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
         {beatState.idle && (
           <p className="text-center text-xs font-semibold tracking-wide text-[#b8a596]">Claqueta apagada al final</p>
         )}
-        <div className="grid grid-cols-3 gap-2" role="group" aria-label="Sonido de la claqueta">
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Sonido de la claqueta">
           <button
             type="button"
             onClick={() => {
@@ -210,20 +196,6 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
             }`}
           >
             Claqueta
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onTimbreChange("palmas");
-              if (!soundEnabled) onToggleSound();
-            }}
-            className={`min-h-11 rounded-full text-sm font-bold border cursor-pointer ${
-              !silent && timbre === "palmas"
-                ? "bg-[#e6a83a] text-[#1a0d0a] border-[#f5c768]"
-                : "bg-black/20 text-[#faf3e8] border-[rgba(245,199,104,0.18)]"
-            }`}
-          >
-            Palmas
           </button>
           <button
             type="button"
@@ -625,7 +597,6 @@ export const TientosCompas: React.FC<TientosCompasProps> = ({
         {(
           [
             ["claqueta", "Claqueta"],
-            ["palmas", "Palmas"],
           ] as Array<[ClaquetaTimbre, string]>
         ).map(([id, label]) => (
           <button
